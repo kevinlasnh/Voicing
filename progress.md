@@ -1617,3 +1617,15 @@
 - Release 资产：APK 32,397,428B（bf7d92ec…652b）、Linux DEB 75,795,182B（93886147…c7e5）、standalone 76,805,960B（43f5f986…4e7f）、SHA256SUMS.txt。
 - Linux 安装（用户要求本次安装）：Release DEB 12 路 Range 下载，SHA256 与 SHA256SUMS 一致；`dpkg -i` 由 2.10.1 升级 2.10.4；DEB 内/安装后二进制 SHA256 `43f5f986…4e7f` = standalone 资产 digest；启动后 service active、双地址 9527 监听、0 ERROR/WARNING；旧手机 APK 17:44:08 自动重连成功（在线 1）。
 - 本机安装包：`~/Downloads/Voicing-2.10.4/voicing-linux-amd64.deb`。PWF 收尾后提交 push。
+
+
+### v2.10.5 黑白解构配色 + 手机端 UI 缺陷修复（19:11）
+- 依据用户「黑白解构 + 久看舒适」要求先做配色调研：派 `color-researcher` 子智能体抓取 22 条来源（WCAG 2.2、APCA、Material 3 dark elevation、Trimble dark mode halation、deconstructivist 参考配方等），产出 `/tmp/voicing-color-research.md`（401 行）；结论与本地方案一致，采纳三条修正：正文从近纯白降到纸白 #EDEAE3、遮罩改 72% 墨黑、分割线提到 10% 白。
+- `lib/app_theme.dart` 全量重写：纸面四级阶梯（#080807/#121211/#212120/#333331）、文字三级（#EDEAE3/#B8B7B1/#9D9D97）、单一信号红（#FF7060）、success 改纯白；ColorScheme 全部槽位显式定义 + `surfaceTint: transparent`；补充 Dialog/SnackBar/FilledButton/TextButton/InputDecoration/TextSelection/Divider/Icon/Card 主题。
+- `lib/main.dart`：硬编码颜色全部 token 化（splash/highlight/backdrop/shadow/相机遮罩/关闭按钮），菜单面板改 surfaceRaised，删除按钮改信号红，自动 Enter 关闭态由红改灰，新增 `AnnotatedRegion` 系统栏样式与 `PopScope` 分级返回键。
+- UI 缺陷修复（审查 + 自测共同发现）：启动白闪（launch drawable/styles）、横屏+高键盘溢出（键盘 inset 上限）、主/子菜单越界（自适应限高+滚动）、扫码关闭按钮 48dp、对话框与扫码错误页可滚动、二维码角线黑衬底、320dp 菜单折行、对话框输入框边界 4.9:1。
+- 新增 `test/theme_contrast_test.dart`：33 条对比度/设计约束断言。
+- 验证：`flutter analyze` 0 issue；`flutter test --no-pub` 100 项全绿；临时 golden 渲染真实主界面+菜单人工核对（截图确认黑白灰+红点观感）；16 个尺寸/字体/键盘场景无溢出；`dart format` 3 文件 0 改动；`git diff --check` 干净；PC `py_compile` OK。
+- 版本：pubspec `2.10.5+21`、`APP_VERSION "2.10.5"`、CHANGELOG [2.10.5] 双语块、README/README.zh-CN badge 与 tag 示例同步、仓库 AGENTS/CLAUDE 版本更新（忽略文件）。
+- 提交 `9a0c23b`，push 与 Action 待执行。
+

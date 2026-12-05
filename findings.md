@@ -733,3 +733,16 @@
 - 设备行尾对勾位必须“永远占位”：用固定 `SizedBox(width:18,height:18)`，选中放 `Icon(Icons.check, success, 18)`、未选中 child 为空。这样与「自动 Enter」行尾（Expanded + sm + 18px 图标）位置/样式一致，同时 AutoScrollText 的可视宽度在所有行保持一致，切换目标不横向抖动。[代码·confirmed]
 - Release 资产四点校验链再次成立：DEB SHA256（93886147…c7e5）= SHA256SUMS 行 = Release API digest；DEB 内二进制与安装后 `/opt/voicing/voicing`（43f5f986…4e7f）= Release standalone 资产 digest，可确认本机装的是官方 v2.10.4 产物。[本地命令输出·confirmed]
 - 重启桌面端后旧手机 APK（2.9.14）仍在数秒内自动重连（okhttp/4.12.0，在线 1），协议/QR 零变更的兼容承诺继续成立；用户手机更新 APK 后即可使用新的设备选择对勾 UI。[日志·实测]
+
+
+## 2026-12-05 v2.10.5 黑白解构配色与 UI 缺陷发现
+
+- **旧配色可读性硬伤可量化**：旧 `textHint #6B6B6B` 在旧 `surface #3D3B37` 上只有 2.10:1，`error #E85C4A` 在 surface 上 3.23:1，均低于 WCAG AA 4.5:1；这不是审美问题而是可读性问题。新色板把这些组合全部提到 4.5:1 以上，并用 `test/theme_contrast_test.dart` 锁死。[本地计算·confirmed]
+- **「配色不统一」的隐藏来源是 ColorScheme 未填满**：旧主题只覆盖 primary/surface/error，其余槽位落回 Material 默认紫调中性色，污染对话框/按钮禁用态/SnackBar。黑白方案必须显式填全槽位并设 `surfaceTint: transparent`，否则 M3 会往黑白表面里叠主色调。[代码·confirmed]
+- **暗色黑白设计里「表面 vs 背景」不可能做到 3:1**：实际落地 surface/background = 1.24:1、surfaceRaised/surface = 1.27:1，这是暗色主题的常态（Material 3 也如此）；卡片边界靠圆角、明度差与阴影共同表达，WCAG 1.4.11 的 3:1 适用于「识别控件所必需」的图形（如输入框边框/焦点环），已按此执行。[设计决策·记录]
+- **横屏 + 高软键盘是真实的溢出源**：`resizeToAvoidBottomInset:false` + 手动叠加 IME inset 在 891x411 + 320dp 键盘时让固定 chrome 溢出 45px（release 下表现为底部被裁）。修复方式不是改构图，而是给键盘 inset 设上限（保留输入区 ≥56dp），并用 16 场景渲染探针锁死回归。[测试·实测]
+- **返回键退出 App 是「模式」而非路由的典型坑**：扫码/菜单用 setState 覆盖层实现，没有路由栈，所以系统返回键直接 pop 唯一路由退出应用。`PopScope` + 分级关闭是正确修法。[代码·confirmed]
+- **白色二维码角线在相机画面上会消失**：近白角线（#EDEAE3/#FFF）叠在明亮相机画面上最坏只有 1.1-1.3:1；圆角扫描框必须先画黑色衬底再画白线，否则扫码框在浅色场景下「消失」。[设计决策·实测截图]
+- **Flutter 测试环境没有 MaterialIcons/CJK 字体**：golden 渲染中文需 `FontLoader` 加载 `NotoSansCJK-Regular.ttc`（本机可用），图标字形在 golden 里显示为方块属正常；因此 golden 只用于本地人工核对配色，不提交进 CI（跨平台字体差异会导致 flaky）。[环境·实测]
+- **本机 PC 单测环境退化**：系统 Python 3.12 缺 `websockets/qrcode/pyautogui`，`python3 -m unittest` 报 8 个 ImportError；PC 本轮只改 APP_VERSION，`py_compile` 通过，依赖在 CI 安装后跑测试，不能据此判断代码回归。[环境·实测]
+

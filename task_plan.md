@@ -629,3 +629,41 @@
 - 运行：`app-voicing@autostart.service` active，进程 136972/136983，监听 `192.168.50.113:9527` + `100.102.136.4:9527`；启动 0 ERROR/WARNING；旧手机 APK 17:44:08 自动重连（okhttp/4.12.0，在线 1）；autostart 配置未变。
 - 本地验证：flutter analyze 4 条既有 info；test 67 项全绿；debug APK 构建成功；PC 138 测试 OK；dart format 无改动；git diff --check 干净。
 - Release：https://github.com/kevinlasnh/Voicing/releases/tag/v2.10.4
+
+## 阶段 47：黑白解构配色重构 + 手机端 UI 缺陷修复（v2.10.5，2026-12-05 19:11）
+
+**状态**：开发与本地验证完成，已提交 `9a0c23b`，等待 push / Action / Linux 安装收口。
+
+**用户目标**：只改配色（不动任何 UI 构图与元素），采用「黑白解构」风格且久看舒适；同时全面检查并修复手机端 UI bug；完成后记录 PWF、推送 GitHub 触发 Action 编译新 APK 与电脑端，并重装本机 Linux 桌面端。
+
+**配色方案（最终落地）**：
+- 纸面阶梯：`background #080807` → `inputFill #121211` → `surface #212120` → `surfaceRaised #333331`（菜单/对话框浮层）。
+- 文字阶梯：`textPrimary #EDEAE3`（暖纸白，非纯白抗 halation）→ `textSecondary #B8B7B1` → `textHint #9D9D97`（旧 #6B6B6B 在旧 surface 仅 2.10:1，是旧配色可读性元凶）。
+- 语义：`success` 改纯白（黑白风格「正常」不占彩色）、`warning #D6A24A`（连接中/同步关闭）、`error #FF7060`（唯一信号红，未连接/危险操作）。
+- 反白主色：`primary #EDEAE3` + `onPrimary #080807`；FilledButton 白底黑字、SnackBar 反白纸条。
+- 全量 ColorScheme 槽位显式定义 + `surfaceTint: transparent`，堵住 Material 默认紫调中性色泄漏。
+
+**UI 缺陷修复**：
+1. 系统栏从未声明图标亮度（浅色模式深色图标叠近黑背景不可见）→ `AnnotatedRegion<SystemUiOverlayStyle>`。
+2. 冷启动白闪（launch drawable 用白色 + 浅色模式 LaunchTheme 为 Light）→ 启动背景/主题统一 `@color/launch_background #0B0B0A`（后统一为 #0B0B0A），LaunchTheme 改 Theme.Black。
+3. 返回键在扫码/菜单打开时直接退出 App → `PopScope` 分级关闭（设备子菜单→主菜单→扫码）。
+4. 横屏 + 高软键盘 RenderFlex 溢出 45px → 键盘 inset 设上限，输入区保留 ≥56dp。
+5. 设备子菜单固定 360dp 限高，横屏/小屏底部被裁 → 按屏高自适应。
+6. 主菜单无高度上限，横屏/大字体被裁 → 自适应限高 + 滚动。
+7. 扫码关闭按钮 32dp 触摸目标 → 48dp 命中区（视觉不变）。
+8. 手动 IP/删除设备对话框内容不可滚动 → SingleChildScrollView。
+9. 扫码相机错误页大字体溢出 → 可滚动。
+10. 二维码角线在明亮相机画面上不可见 → 先画黑色衬底（cameraHaloScrim）再画信号色。
+11. 320dp 窄屏菜单项折行 → maxLines 1 + ellipsis。
+12. 对话框输入框未聚焦边框 1.17:1 → 改 textHint 达 4.9:1。
+
+**验证**：
+- `flutter analyze`：0 issue（基线原有 4 条 withOpacity info 顺带清零）。
+- `flutter test --no-pub`：100 项全绿（原 67 + 新增 33 条配色对比度契约测试）。
+- 新增 `test/theme_contrast_test.dart`：33 条断言，正文/提示 ≥4.5:1、非文本 ≥3:1、纸面阶梯单调、主题与 token 绑定一致。
+- 临时 golden + 多尺寸探针（验证后删除，不提交）：真实渲染 360x780 主界面与菜单截图人工核对配色；16 个场景（320x480 小屏、横屏 891x411、textScale 1.3/2.0、键盘 260/300/320dp）无 RenderFlex 溢出。
+- `dart format` 仅对 3 个本轮文件检查，0 改动；`git diff --check` 干净。
+- PC 端仅改 APP_VERSION，`py_compile` 通过；本地 PC 单测因系统 Python 缺 `websockets/qrcode/pyautogui` 无法跑（环境问题，非代码问题，CI 会装依赖跑）。
+
+**待收口**：push → Action → Release 资产核验 → 本机安装 Linux DEB → PWF 收尾提交。
+
