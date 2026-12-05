@@ -754,3 +754,12 @@
 - **发行产物四点校验链再次成立**：Release API digest `dd3ab8f6…` = SHA256SUMS 行 = 本地下载文件 SHA256；DEB 内 `/opt/voicing/voicing` 与安装后二进制均为 `9a7633c5…` = Release `voicing-linux-x86_64` 资产 digest，可证明本机装的是官方 v2.10.5 产物。[本地命令·confirmed]
 - **桌面端重启方式**：本机 Voicing 由 GNOME autostart `~/.config/autostart/voicing.desktop`（Exec=/opt/voicing/voicing）拉起，不是 systemd user service；`dpkg` 覆盖安装后必须杀旧进程再 `setsid /opt/voicing/voicing` 才会跑新版二进制。[本地命令·实测]
 
+
+## 2026-12-05 v2.10.6 状态语义与网络推送发现
+
+- **状态颜色应该「灯承载颜色、文字承载信息」**：把整行状态文字染成红/黄/绿会让「未连接」看起来像报错，视觉噪音大。正确做法是文字始终纸白，颜色只给 10px 状态灯；绿色 `#5CB87A` 恢复后对 surface `#212120` 仍有 6.59:1，作为灯/对勾完全够用。[设计决策·实测]
+- **「框内文字」统一微调必须收敛成一个常量**：`_textVerticalOffset = -1` 一处定义、六处引用（顶部状态/更多功能操作/两个菜单项构建器/设备名/空态），用 `Transform.translate` 只移动渲染位置，不参与布局，所以行高、间距、点击区域全部不变。[代码·confirmed]
+- **本机 GitHub 访问出现三层差异**：`api.github.com` 正常（200/0.4s）、`github.com:443` 超时（DNS 被污染到 20.6.7.17 / 57.155.223.240）、`ssh.github.com:443` 与 `github.com:22` TCP 可通但无可用 SSH key（现有 key 是其他服务器的，GitHub publickey denied）。因此 **git push 与 curl 下载 Release 资产都会失败，但 gh api 一切正常**。[本地命令·实测]
+- **Git Data API 可以完整替代 git push 且不产生分叉**：按本地 commit 的 `tree / parent / author / committer / message` 逐字段通过 API 重建（blob → tree with base_tree → commit → PATCH ref），若内容、父提交、作者身份与时间戳完全一致，服务端算出的 tree 与 commit SHA 会和本地一模一样（本次 `7d0b466c…` / `e1fa0a9…` 均匹配），后续网络恢复时本地无需 rebase / reset。[API·实测]
+- **Release 资产下载仍要 12 路并行**：单连接约 57KB/s（75MB 需 20+ 分钟），12 路 `curl -r` 走 API asset 端点 3m39s 完成，且 SHA256 与 Release digest 一致。[本地命令·实测]
+

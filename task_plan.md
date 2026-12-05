@@ -672,3 +672,22 @@
 - 重启后双地址 9527 监听、启动 0 ERROR/WARNING、托盘就绪、autostart 未变。
 - 环境教训：本机 git 代理 `127.0.0.1:7897` 会卡死 fetch/push，必须 `-c http.proxy= -c https.proxy=` 直连。
 
+## 阶段 48：状态配色语义修正 + 框内文字统一上移 1px（v2.10.6，2026-12-05 20:40）
+
+**状态**：完成并已发版安装。
+
+**用户要求**：
+1. 状态灯保留红/黄/绿，但状态**文字**统一白色（此前整行文字跟着灯染色）；
+2. 「已连接」的灯恢复之前的绿色；
+3. 所有「框内文字」——已连接、更多功能操作、刷新连接、撤回上次输入、自动 Enter、扫码连接、设备选择、设备子菜单里的设备名——在各自文本框内整体上移 1px，且应共用同一套位置代码。
+
+**实现**：
+- `AppColors.success` 从纯白恢复为绿色 `#5CB87A`（状态灯、自动 Enter 对勾、设备选中对勾、扫码成功角线）；顶部状态文字改 `AppColors.textPrimary`，红/黄/绿只由灯承载。
+- 新增 `_textVerticalOffset = -1` 作为唯一的文字垂直微调常量，替换原来的 `_headerTextVerticalOffset`，并应用到：顶部状态文字、「更多功能操作」、`_buildMenuItem`、`_buildToggleMenuItem`、设备行设备名（叠加原有水平偏移）、设备子菜单空态文字。只改 `Transform.translate` 渲染位置，字号/行高/行高/布局尺寸零变化。
+- 版本 2.10.6+22、APP_VERSION 2.10.6、CHANGELOG [2.10.6] 双语块、README badge 与 tag 示例同步。
+
+**验证**：`flutter analyze` 0 issue；`flutter test --no-pub` 100 项全绿；`dart format` 0 改动；`git diff --check` 干净；真实 golden 渲染确认「红点 + 白色未连接文字」。
+
+**发布**：GitHub 主站 443 被网络阻断（DNS 被解析到异常 IP 20.6.7.17 / 57.155.223.240，git push 与 curl 均超时），改用 **GitHub Git Data API**（blob → tree → commit → 更新 ref）完整复刻本地 commit，得到的 commit SHA `e1fa0a9` 与本地完全一致（无分叉）；随后 `gh workflow run` 触发 Action。run `47520074590` 全绿，Release `v2.10.6` 发布：APK 32,420,814B、Linux DEB 75,798,846B、standalone 76,810,680B、SHA256SUMS。
+- DEB 12 路并行 Range 下载 3m39s，SHA256 `7f535b91…` 与 Release digest 一致；`dpkg -i` 由 2.10.5 → **2.10.6**；二进制 SHA256 `eccbf26c…` = standalone 资产 digest；重启后双地址 9527 监听、托盘就绪、启动 0 ERROR/WARNING。
+

@@ -1638,3 +1638,14 @@
 - 重启：停掉旧进程 3797/4479，`setsid /opt/voicing/voicing` 启动新版；pid 98428/98429，双地址 `192.168.50.113:9527` + `100.102.136.4:9527` 监听；启动日志 0 ERROR/WARNING，托盘就绪；`~/.config/autostart/voicing.desktop` 仍指向 `/opt/voicing/voicing`，自启动行为未变。
 - 配色预览截图（本地生成、不入库）：`~/Downloads/Voicing-2.10.5-preview/preview_main.png`、`preview_menu.png`。
 
+
+### v2.10.6 状态文字白色 + 绿色已连接灯 + 框内文字上移 1px（20:40）
+- `lib/app_theme.dart`：`success` 由纯白恢复为绿色 `#5CB87A`（注释明确它只用于状态灯/对勾/扫码角线，文字不再跟随）。
+- `lib/main.dart`：顶部连接状态文字改 `AppColors.textPrimary`（红/黄/绿只由左侧灯表达）；新增统一常量 `_textVerticalOffset = -1` 替换 `_headerTextVerticalOffset`，并应用到顶部状态、更多功能操作、`_buildMenuItem`、`_buildToggleMenuItem`、设备行设备名、设备子菜单空态共 6 处；只改 Transform 渲染位置，尺寸/行高/布局零变化。
+- 版本 2.10.6+22 / APP_VERSION 2.10.6 / CHANGELOG [2.10.6] 双语块 / README 同步 / 本地 AGENTS+CLAUDE 版本更新。
+- 验证：`flutter analyze` 0 issue；`flutter test --no-pub` 100 项全绿；`dart format` 0 改动；`git diff --check` 干净；golden 预览确认未连接态为「红点 + 白字」。
+- 推送排障：GitHub 主站 HTTPS/DNS 被阻断（443 超时、DNS 返回 20.6.7.17 等异常 IP），git push 与普通 curl 均失败；`api.github.com` 正常。改用 Git Data API 逐文件 blob → tree → commit → PATCH ref，tree SHA `7d0b466c…` 与 commit SHA `e1fa0a9…` 均与本地一致，远端 main 无分叉前移。
+- Action run `47520074590` 全绿（Prepare v2.10.6 → Android/Linux success → Windows skipped → Release success）。Release `v2.10.6` 资产：APK 32,420,814B（2a38e378…）、DEB 75,798,846B（7f535b91…）、standalone 76,810,680B（eccbf26c…）、SHA256SUMS。
+- 安装：DEB 12 路并行 Range 下载 3m39s，SHA256 与 Release digest 一致；`dpkg -i` 2.10.5 → **2.10.6**；二进制 SHA256 `eccbf26c…` = standalone digest；`pkill -x voicing` 后 `setsid /opt/voicing/voicing` 启动，pid 115309/115314，双地址 9527 监听、托盘就绪、0 ERROR/WARNING。
+- 注意：本机 `pkill -f /opt/voicing/voicing` 会把执行该命令的 shell 自身一起杀掉（命令行也匹配），必须用 `pkill -x voicing`。
+
