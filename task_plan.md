@@ -665,5 +665,10 @@
 - `dart format` 仅对 3 个本轮文件检查，0 改动；`git diff --check` 干净。
 - PC 端仅改 APP_VERSION，`py_compile` 通过；本地 PC 单测因系统 Python 缺 `websockets/qrcode/pyautogui` 无法跑（环境问题，非代码问题，CI 会装依赖跑）。
 
-**待收口**：push → Action → Release 资产核验 → 本机安装 Linux DEB → PWF 收尾提交。
+**收口结果（2026-12-05 19:25）**：
+- push 绕开失效代理直连：`9a0c23b`（代码）+ `98a9e3d`（PWF）。
+- Action run `47513271981` 全绿，自动创建 tag `v2.10.5` 并发布 Release：APK 32,420,219B、Linux DEB 75,798,480B、standalone 76,810,432B、SHA256SUMS。
+- DEB 12 路并行 Range 下载 1m51s，SHA256 与 Release 摘要一致；`dpkg -i` 由 2.10.4 → **2.10.5**；二进制 SHA256 `9a7633c5…` = standalone 资产 digest（官方产物确认）。
+- 重启后双地址 9527 监听、启动 0 ERROR/WARNING、托盘就绪、autostart 未变。
+- 环境教训：本机 git 代理 `127.0.0.1:7897` 会卡死 fetch/push，必须 `-c http.proxy= -c https.proxy=` 直连。
 

@@ -1629,3 +1629,12 @@
 - 版本：pubspec `2.10.5+21`、`APP_VERSION "2.10.5"`、CHANGELOG [2.10.5] 双语块、README/README.zh-CN badge 与 tag 示例同步、仓库 AGENTS/CLAUDE 版本更新（忽略文件）。
 - 提交 `9a0c23b`，push 与 Action 待执行。
 
+### v2.10.5 Action 发布与本机 Linux 安装（19:12–19:25）
+- push 绕坑：git 配置的代理 `http://127.0.0.1:7897` 对大流量超时（fetch 300s SSL timeout / push 挂起）。改用 `git -c http.proxy= -c https.proxy= -c http.version=HTTP/1.1 push` 直连成功：`adf2a70..9a0c23b`，PWF 提交 `98a9e3d`。
+- 触发 Action `gh workflow run release.yml --ref main` → run `47513271981`（head `98a9e3d`，手动发布不含 Windows）。全绿：Prepare v2.10.5 → Build Android APK success → Build Linux Binary success → Windows skipped → Publish GitHub Release success（19:18）。
+- Release `v2.10.5` 资产：`voicing.apk` 32,420,219B（bdf431b1…）、`voicing-linux-amd64.deb` 75,798,480B（dd3ab8f6…）、`voicing-linux-x86_64` 76,810,432B（9a7633c5…）、`SHA256SUMS.txt`。
+- 下载排障：gh/curl 单连接受限 57.5KB/s（75MB 需 22 分钟），改为 API asset 12 路 Range 并行下载，1m51s 完成；`sha256sum -c` 与 SHA256SUMS 一致。
+- 安装：`dpkg-deb -f` 确认包 Version 2.10.5；`sudo -n dpkg -i` 由 **2.10.4 → 2.10.5**；`/opt/voicing/voicing` SHA256 `9a7633c5…` = Release standalone digest；76810432B root:root 0755。
+- 重启：停掉旧进程 3797/4479，`setsid /opt/voicing/voicing` 启动新版；pid 98428/98429，双地址 `192.168.50.113:9527` + `100.102.136.4:9527` 监听；启动日志 0 ERROR/WARNING，托盘就绪；`~/.config/autostart/voicing.desktop` 仍指向 `/opt/voicing/voicing`，自启动行为未变。
+- 配色预览截图（本地生成、不入库）：`~/Downloads/Voicing-2.10.5-preview/preview_main.png`、`preview_menu.png`。
+

@@ -746,3 +746,11 @@
 - **Flutter 测试环境没有 MaterialIcons/CJK 字体**：golden 渲染中文需 `FontLoader` 加载 `NotoSansCJK-Regular.ttc`（本机可用），图标字形在 golden 里显示为方块属正常；因此 golden 只用于本地人工核对配色，不提交进 CI（跨平台字体差异会导致 flaky）。[环境·实测]
 - **本机 PC 单测环境退化**：系统 Python 3.12 缺 `websockets/qrcode/pyautogui`，`python3 -m unittest` 报 8 个 ImportError；PC 本轮只改 APP_VERSION，`py_compile` 通过，依赖在 CI 安装后跑测试，不能据此判断代码回归。[环境·实测]
 
+
+## 2026-12-05 v2.10.5 发布与安装发现
+
+- **本机 git 代理 127.0.0.1:7897 会卡死大流量 git 操作**：`git fetch` 300s SSL timeout、`git push` 长时间挂起；`curl` 直连 github.com 正常。修复方式：`git -c http.proxy= -c https.proxy= -c http.version=HTTP/1.1 push/pull`。后续该机器上所有 git 远端操作都应先绕代理，或修正全局代理配置。[本地命令·实测]
+- **GitHub Release 资产单连接被限速 ~57KB/s**：`gh release download` 75MB 需 20+ 分钟；改用 GitHub API asset 端点（`Accept: application/octet-stream` + `Authorization: Bearer <token>`）12 路 `curl -r` Range 并行，1m51s 完成，HTTP 206 正常。[本地命令·实测]
+- **发行产物四点校验链再次成立**：Release API digest `dd3ab8f6…` = SHA256SUMS 行 = 本地下载文件 SHA256；DEB 内 `/opt/voicing/voicing` 与安装后二进制均为 `9a7633c5…` = Release `voicing-linux-x86_64` 资产 digest，可证明本机装的是官方 v2.10.5 产物。[本地命令·confirmed]
+- **桌面端重启方式**：本机 Voicing 由 GNOME autostart `~/.config/autostart/voicing.desktop`（Exec=/opt/voicing/voicing）拉起，不是 systemd user service；`dpkg` 覆盖安装后必须杀旧进程再 `setsid /opt/voicing/voicing` 才会跑新版二进制。[本地命令·实测]
+
