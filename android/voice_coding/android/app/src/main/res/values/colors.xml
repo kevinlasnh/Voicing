@@ -1,4 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <color name="ic_launcher_background">#1A1A2E</color>
+    <!-- 2026-12-05 配色改版：启动窗口背景固定为 App 的墨黑背景色。
+         旧实现在「系统浅色模式 + App 深色 UI」组合下会先闪一帧白屏，
+         与黑白解构主题冲突，因此不再跟随 ?android:colorBackground。 -->
+    <color name="launch_background">#0B0B0A</color>
 </resources>

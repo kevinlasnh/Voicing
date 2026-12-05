@@ -15,6 +15,66 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [2.10.5] - 2026-12-05
+
+### Changed
+
+- Android: the whole colour system is rebuilt as a black-and-white deconstructivist palette. The old "warm brown surface + warm orange accent" scheme is replaced with a layered near-black paper stack (background < surface < raised), a warm paper-white text scale, and a single signal red reserved for errors and danger. Normal/success states are now pure white instead of green; the connecting / sync-off warning stays a low-saturation amber. No layout, spacing, corner radius, typography or component structure was touched
+- Android: the primary action is now an inverted block (paper-white fill with ink-black text), matching the deconstructivist figure-ground reversal instead of a coloured accent
+- Android: dialogs, snackbars, buttons, dividers, icons and all colour-scheme slots are now specified in the theme, so Material's default purple-ish neutral slots no longer leak into the UI
+- Android: text readability is now enforced by a new automated contrast test (`test/theme_contrast_test.dart`, 33 assertions) that fails if body/hint text drops below 4.5:1 or non-text controls below 3:1
+
+### Fixed
+
+- Android: the status bar and navigation bar never declared an icon brightness, so on system light mode the icons were dark-on-dark and effectively invisible. The app now explicitly requests transparent system bars with light icons
+- Android: cold start could flash a white splash because the launch drawable used `@android:color/white` and the light-mode `LaunchTheme`; the launch background and launch themes now use the app's ink-black colour
+- Android: pressing the system Back button while the QR scanner or the "more actions" menu was open popped the only route and quit the app. Back now closes the device submenu, then the main menu, then the QR scanner, in that order
+- Android: with a tall soft keyboard in landscape the fixed chrome overflowed the screen (RenderFlex overflowed by 45 px in the worst case). The keyboard inset is now capped so the input area always keeps a minimum visible height
+- Android: the device-selection submenu had a fixed 360 dp max height and could be clipped off the bottom of the screen on landscape or small displays, making the last devices unreachable. Its height now adapts to the actual screen
+- Android: the main menu had no height limit either and could be clipped on landscape or with large system font sizes; it now adapts and scrolls
+- Android: the QR scanner close button had a 32 dp touch target, below the 48 dp recommendation. The hit area is now 48 dp while keeping the same visual size and position
+- Android: the manual-IP and delete-device dialogs could not scroll, so their content was clipped when the keyboard was open on short screens
+- Android: the QR camera error page could overflow with large accessibility font sizes and is now scrollable
+- Android: QR corner markers were near-white with no backing and became invisible against a bright camera feed. A dark halo is now drawn under the markers
+- Android: on 320 dp wide screens a long menu label could wrap and make that row taller than the others; menu labels are now single-line with ellipsis
+- Android: the manual-IP dialog's unfocused input border had only 1.17:1 contrast against the dialog surface; it now reaches 4.9:1
+
+### Notes
+
+- No protocol, QR payload, pairing or desktop behaviour change. The desktop version string is bumped only to stay in sync with the automatic release pipeline
+- The app icon and system share sheet are unchanged; only in-app colours were reworked
+
+---
+
+### 变更
+
+- 手机端：整套配色重建为「黑白解构」风格。原来的「暖棕底 + 暖橙强调色」换成四级近黑纸面阶梯（背景 < 表面 < 浮层）、暖纸白文字阶梯，以及只留给异常/危险的单一信号红。正常/成功状态改用纯白而不是绿色，连接中/同步关闭保留低饱和琥珀。布局、间距、圆角、字体、组件结构一律未动
+- 手机端：主操作改为反白色块（纸白底 + 墨黑字），对应解构主义的图底反转，替代原来的彩色强调
+- 手机端：对话框、SnackBar、按钮、分割线、图标与全部配色槽位都在主题里显式定义，Material 默认带紫调的中性色不再泄漏到界面里
+- 手机端：新增配色对比度自动化测试 `test/theme_contrast_test.dart`（33 条断言），正文/提示低于 4.5:1 或非文本控件低于 3:1 会直接失败，防止后续改色回退
+
+### 修复
+
+- 手机端：此前从未声明状态栏/导航栏图标亮度，系统浅色模式下图标是深色、叠在近黑背景上几乎不可见；现在显式声明透明系统栏 + 浅色图标
+- 手机端：冷启动会闪白屏，因为启动画面用 `@android:color/white` 且浅色模式的 LaunchTheme 是 Light 主题；启动背景与启动主题现在统一为 App 墨黑
+- 手机端：扫码或「更多功能操作」菜单打开时按系统返回键会 pop 掉唯一路由直接退出 App；现在按返回键依次关闭设备子菜单 → 主菜单 → 扫码
+- 手机端：横屏 + 高软键盘时固定区域溢出屏幕（最坏 RenderFlex 溢出 45px）；现在给键盘 inset 设上限，输入区始终保留最小可见高度
+- 手机端：「设备选择」子菜单固定 360dp 限高，横屏/小屏会伸出屏幕底部被裁，最后几台设备点不到；现在按实际屏幕高度自适应
+- 手机端：主菜单同样没有高度上限，横屏或大字体下会被裁；现在自适应高度并支持滚动
+- 手机端：扫码页关闭按钮触摸目标只有 32dp（低于建议 48dp）；命中区扩到 48dp，视觉尺寸与位置不变
+- 手机端：手动输入 IP 与删除设备对话框内容不可滚动，矮屏 + 键盘时会裁掉内容；现在可滚动
+- 手机端：扫码相机错误页在大字体下会溢出，现在可滚动
+- 手机端：二维码角线接近白色且没有衬底，叠在明亮相机画面上会看不见；现在先画一层黑色衬底再画角线
+- 手机端：320dp 窄屏上较长的菜单项会折行，把该行撑得比其它行高；菜单文字统一单行省略
+- 手机端：手动输入 IP 对话框里输入框未聚焦边框与对话框表面只有 1.17:1，几乎看不出边界；现在达到 4.9:1
+
+### 说明
+
+- 协议、二维码内容、配对逻辑与桌面端行为均未变化；桌面端只有版本号同步更新，以配合自动发版流程
+- App 图标与系统分享面板未改动，本轮只调整 App 内配色
+
+---
+
 ## [2.10.4] - 2026-11-22
 
 ### Added

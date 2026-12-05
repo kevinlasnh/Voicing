@@ -9,7 +9,7 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![GitHub release](https://img.shields.io/github/v/release/kevinlasnh/Voicing)](https://github.com/kevinlasnh/Voicing/releases/latest)
 [![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux%20%7C%20Android-blueviolet)](#)
-[![Version](https://img.shields.io/badge/version-2.10.4-green)](#)
+[![Version](https://img.shields.io/badge/version-2.10.5-green)](#)
 
 [English](README.md) | **简体中文**
 
@@ -192,8 +192,8 @@ Voicing/
 正式发布通过 GitHub Actions 自动构建，只构建三个平台（Android / Windows / Linux）；macOS job 已删除，官方 Release 不再产出 macOS DMG。tag 发布固定产出 4 个构建产物（`voicing.apk`、`voicing-windows-x64.exe`、`voicing-linux-amd64.deb`、`voicing-linux-x86_64`）加 `SHA256SUMS.txt`：
 
 ```bash
-git tag v2.10.4
-git push origin v2.10.4
+git tag v2.10.5
+git push origin v2.10.5
 ```
 
 手动构建使用 `workflow_dispatch` 触发（GitHub Actions 页面 Run workflow，或命令行）：

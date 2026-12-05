@@ -294,37 +294,41 @@ class _MainPageState extends State<MainPage>
             builder: (context, setDialogState) {
               return AlertDialog(
                 title: const Text('手动输入 IP'),
-                content: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    TextField(
-                      controller: ipController,
-                      autofocus: true,
-                      decoration: const InputDecoration(
-                        labelText: 'PC IP',
-                        hintText: '192.168.1.23',
+                // 2026-12-05 UI 缺陷修复：键盘弹出 + 横屏/矮屏时对话框内容
+                // 会被压缩裁剪；包一层滚动，保证输入框和「连接」按钮始终可达。
+                content: SingleChildScrollView(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      TextField(
+                        controller: ipController,
+                        autofocus: true,
+                        decoration: const InputDecoration(
+                          labelText: 'PC IP',
+                          hintText: '192.168.1.23',
+                        ),
+                        keyboardType: TextInputType.url,
                       ),
-                      keyboardType: TextInputType.url,
-                    ),
-                    const SizedBox(height: AppSpacing.md),
-                    TextField(
-                      controller: portController,
-                      decoration: const InputDecoration(labelText: '端口'),
-                      keyboardType: TextInputType.number,
-                    ),
-                    if (errorText != null) ...[
-                      const SizedBox(height: AppSpacing.sm),
-                      Align(
-                        alignment: Alignment.centerLeft,
-                        child: Text(
-                          errorText!,
-                          style: AppTextStyles.hint.copyWith(
-                            color: AppColors.error,
+                      const SizedBox(height: AppSpacing.md),
+                      TextField(
+                        controller: portController,
+                        decoration: const InputDecoration(labelText: '端口'),
+                        keyboardType: TextInputType.number,
+                      ),
+                      if (errorText != null) ...[
+                        const SizedBox(height: AppSpacing.sm),
+                        Align(
+                          alignment: Alignment.centerLeft,
+                          child: Text(
+                            errorText!,
+                            style: AppTextStyles.hint.copyWith(
+                              color: AppColors.error,
+                            ),
                           ),
                         ),
-                      ),
+                      ],
                     ],
-                  ],
+                  ),
                 ),
                 actions: [
                   TextButton(
@@ -360,35 +364,99 @@ class _MainPageState extends State<MainPage>
 
   @override
   Widget build(BuildContext context) {
-    final keyboardInset =
-        _nativeKeyboardInset ?? MediaQuery.of(context).viewInsets.bottom;
+    final media = MediaQuery.of(context);
+    final keyboardInset = _nativeKeyboardInset ?? media.viewInsets.bottom;
 
-    return Scaffold(
-      resizeToAvoidBottomInset: false,
-      body: Stack(
-        children: [
-          SafeArea(
-            child: Padding(
-              padding: EdgeInsets.fromLTRB(
-                AppSpacing.md,
-                AppSpacing.md,
-                AppSpacing.md,
-                AppSpacing.md + keyboardInset,
+    // 2026-12-05 UI 缺陷修复（横屏 + 高软键盘溢出）：
+    // 本页用 resizeToAvoidBottomInset:false + 手动叠加键盘 inset 来保证
+    // 输入区跟手，但横屏时软键盘可达 300dp 以上，把底部 padding 顶到超过
+    // 屏幕高度，Column 里不可压缩的固定部分（header + 间距 + 底部提示）
+    // 就会挤出屏幕（RenderFlex overflow，release 下表现为底部被裁）。
+    // 这里给键盘 inset 设上限：无论键盘多高，都给输入区保留最小可见高度，
+    // 超出部分交给键盘自身遮挡（横屏输入时用户看的是上半屏的输入区）。
+    final usableHeight =
+        media.size.height - media.padding.top - media.padding.bottom;
+    // 底部提示 = 分割线 1 + 间距 8 + 一行 13px 文字；按系统文字缩放估算，
+    // 保证大字体用户同样不溢出。
+    final hintHeight = AppSpacing.sm + 1 + media.textScaler.scale(13) * 1.25;
+    final chromeHeight = _headerControlHeight +
+        AppSpacing.componentGap +
+        AppSpacing.md + // 输入区与底部提示之间的固定间距
+        hintHeight;
+    const double minInputAreaHeight = 56;
+    final double maxKeyboardInset = max(
+      0,
+      usableHeight -
+          chromeHeight -
+          AppSpacing.md - // 顶部 padding
+          AppSpacing.md - // 底部 padding 基线
+          minInputAreaHeight,
+    );
+    final double effectiveKeyboardInset = min(keyboardInset, maxKeyboardInset);
+
+    // 2026-12-05 配色改版顺带修复的 UI 缺陷：本页没有 AppBar，此前整个
+    // 应用从未声明系统栏样式，于是系统处于浅色模式时状态栏/导航栏图标会被
+    // 画成深色，叠在近黑背景上几乎看不见。这里显式声明「透明系统栏 +
+    // 浅色图标」，与黑白配色保持一致。
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: const SystemUiOverlayStyle(
+        statusBarColor: Colors.transparent,
+        statusBarIconBrightness: Brightness.light, // Android 状态栏图标
+        statusBarBrightness: Brightness.dark, // iOS 状态栏
+        systemNavigationBarColor: AppColors.background,
+        systemNavigationBarIconBrightness: Brightness.light,
+        systemNavigationBarDividerColor: Colors.transparent,
+      ),
+      child: PopScope(
+        // 2026-12-05 UI 缺陷修复：扫码模式与菜单是「模式」而不是路由，
+        // 此前按 Android 返回键会 pop 掉唯一的主路由，直接退出 App。
+        // 现在按返回键分级关闭：设备子菜单 → 主菜单 → 扫码模式。
+        canPop:
+            !_showMenu && !_deviceMenuOverlayMounted && !_controller.qrScanMode,
+        onPopInvokedWithResult: (didPop, result) {
+          if (didPop) {
+            return;
+          }
+          if (_showDeviceMenu) {
+            _closeDeviceMenu();
+            return;
+          }
+          if (_showMenu) {
+            _closeMenu();
+            return;
+          }
+          if (_controller.qrScanMode) {
+            _controller.exitQrScanMode();
+          }
+        },
+        child: Scaffold(
+          resizeToAvoidBottomInset: false,
+          body: Stack(
+            children: [
+              SafeArea(
+                child: Padding(
+                  padding: EdgeInsets.fromLTRB(
+                    AppSpacing.md,
+                    AppSpacing.md,
+                    AppSpacing.md,
+                    AppSpacing.md + effectiveKeyboardInset,
+                  ),
+                  child: Column(
+                    children: [
+                      _buildHeader(),
+                      const SizedBox(height: AppSpacing.componentGap),
+                      Expanded(child: _buildInputArea()),
+                      const SizedBox(height: AppSpacing.md),
+                      _buildEnterHint(),
+                    ],
+                  ),
+                ),
               ),
-              child: Column(
-                children: [
-                  _buildHeader(),
-                  const SizedBox(height: AppSpacing.componentGap),
-                  Expanded(child: _buildInputArea()),
-                  const SizedBox(height: AppSpacing.md),
-                  _buildEnterHint(),
-                ],
-              ),
-            ),
+              if (_showMenu || _menuOverlayMounted)
+                _buildDropdownMenuOverlay(isOpen: _showMenu),
+            ],
           ),
-          if (_showMenu || _menuOverlayMounted)
-            _buildDropdownMenuOverlay(isOpen: _showMenu),
-        ],
+        ),
       ),
     );
   }
@@ -462,8 +530,8 @@ class _MainPageState extends State<MainPage>
       borderRadius: BorderRadius.circular(AppSpacing.borderRadius),
       child: InkWell(
         borderRadius: BorderRadius.circular(AppSpacing.borderRadius),
-        splashColor: const Color(0x1AFFFFFF),
-        highlightColor: const Color(0x0DFFFFFF),
+        splashColor: AppColors.pressSplash,
+        highlightColor: AppColors.pressHighlight,
         onTap: _toggleMenu,
         child: Container(
           height: _headerControlHeight,
@@ -515,6 +583,13 @@ class _MainPageState extends State<MainPage>
 
     final offset = renderBox.localToGlobal(Offset.zero);
     final size = renderBox.size;
+    // 2026-12-05 UI 缺陷修复：主菜单原来没有高度上限，横屏或大字体下会
+    // 伸出屏幕底部被 Stack 裁掉，最后几项既看不见也点不到。这里按实际
+    // 屏幕高度算上限并允许滚动，面板始终完整落在屏幕内。
+    final double menuTop = offset.dy + size.height + AppSpacing.sm;
+    final double screenHeight = MediaQuery.of(context).size.height;
+    final double menuMaxHeight =
+        max(120.0, screenHeight - menuTop - AppSpacing.md);
 
     return SizedBox.expand(
       child: IgnorePointer(
@@ -536,12 +611,12 @@ class _MainPageState extends State<MainPage>
             onTap: _handleMenuBackdropTap,
             behavior: HitTestBehavior.translucent,
             child: Container(
-              color: Colors.black54,
+              color: AppColors.scrim,
               child: Stack(
                 children: [
                   Positioned(
                     left: offset.dx,
-                    top: offset.dy + size.height + AppSpacing.sm,
+                    top: menuTop,
                     width: size.width,
                     child: RepaintBoundary(
                       child: AnimatedBuilder(
@@ -561,85 +636,92 @@ class _MainPageState extends State<MainPage>
                         child: Material(
                           color: Colors.transparent,
                           child: Container(
+                            clipBehavior: Clip.antiAlias,
                             decoration: BoxDecoration(
-                              color: AppColors.surface,
+                              color: AppColors.surfaceRaised,
                               borderRadius: BorderRadius.circular(
                                 AppSpacing.borderRadius,
                               ),
-                              boxShadow: [
+                              boxShadow: const [
                                 BoxShadow(
-                                  color: Colors.black.withOpacity(0.3),
+                                  color: AppColors.shadow,
                                   blurRadius: 12,
-                                  offset: const Offset(0, 4),
+                                  offset: Offset(0, 4),
                                 ),
                               ],
                             ),
-                            child: Column(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                _buildMenuItem(
-                                  icon: Icons.refresh,
-                                  text: '刷新连接',
-                                  onTap: () {
-                                    _refreshConnection();
-                                  },
-                                  borderRadius: const BorderRadius.only(
-                                    topLeft: Radius.circular(
-                                      AppSpacing.borderRadius,
+                            child: ConstrainedBox(
+                              constraints:
+                                  BoxConstraints(maxHeight: menuMaxHeight),
+                              child: SingleChildScrollView(
+                                child: Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    _buildMenuItem(
+                                      icon: Icons.refresh,
+                                      text: '刷新连接',
+                                      onTap: () {
+                                        _refreshConnection();
+                                      },
+                                      borderRadius: const BorderRadius.only(
+                                        topLeft: Radius.circular(
+                                          AppSpacing.borderRadius,
+                                        ),
+                                        topRight: Radius.circular(
+                                          AppSpacing.borderRadius,
+                                        ),
+                                      ),
                                     ),
-                                    topRight: Radius.circular(
-                                      AppSpacing.borderRadius,
+                                    const Divider(
+                                      height: 1,
+                                      color: AppColors.divider,
+                                      indent: AppSpacing.md,
+                                      endIndent: AppSpacing.md,
                                     ),
-                                  ),
+                                    _buildMenuItem(
+                                      icon: Icons.undo,
+                                      text: '撤回上次输入',
+                                      onTap: () {
+                                        _recallLastText();
+                                      },
+                                    ),
+                                    const Divider(
+                                      height: 1,
+                                      color: AppColors.divider,
+                                      indent: AppSpacing.md,
+                                      endIndent: AppSpacing.md,
+                                    ),
+                                    _buildToggleMenuItem(
+                                      icon: Icons.keyboard_return,
+                                      text: '自动 Enter',
+                                      isEnabled: _controller.autoEnterEnabled,
+                                      onTap: () {
+                                        _controller.toggleAutoEnter();
+                                      },
+                                    ),
+                                    const Divider(
+                                      height: 1,
+                                      color: AppColors.divider,
+                                      indent: AppSpacing.md,
+                                      endIndent: AppSpacing.md,
+                                    ),
+                                    _buildMenuItem(
+                                      icon: Icons.qr_code_scanner,
+                                      text: '扫码连接',
+                                      onTap: _openQrScannerFromMenu,
+                                    ),
+                                    const Divider(
+                                      height: 1,
+                                      color: AppColors.divider,
+                                      indent: AppSpacing.md,
+                                      endIndent: AppSpacing.md,
+                                    ),
+                                    // 2026-11-22 多设备：设备选择放在扫码连接下方，
+                                    // 点击后向左侧展开二级菜单，风格与主菜单一致。
+                                    _buildDeviceSelectorMenuItem(),
+                                  ],
                                 ),
-                                const Divider(
-                                  height: 1,
-                                  color: AppColors.divider,
-                                  indent: AppSpacing.md,
-                                  endIndent: AppSpacing.md,
-                                ),
-                                _buildMenuItem(
-                                  icon: Icons.undo,
-                                  text: '撤回上次输入',
-                                  onTap: () {
-                                    _recallLastText();
-                                  },
-                                ),
-                                const Divider(
-                                  height: 1,
-                                  color: AppColors.divider,
-                                  indent: AppSpacing.md,
-                                  endIndent: AppSpacing.md,
-                                ),
-                                _buildToggleMenuItem(
-                                  icon: Icons.keyboard_return,
-                                  text: '自动 Enter',
-                                  isEnabled: _controller.autoEnterEnabled,
-                                  onTap: () {
-                                    _controller.toggleAutoEnter();
-                                  },
-                                ),
-                                const Divider(
-                                  height: 1,
-                                  color: AppColors.divider,
-                                  indent: AppSpacing.md,
-                                  endIndent: AppSpacing.md,
-                                ),
-                                _buildMenuItem(
-                                  icon: Icons.qr_code_scanner,
-                                  text: '扫码连接',
-                                  onTap: _openQrScannerFromMenu,
-                                ),
-                                const Divider(
-                                  height: 1,
-                                  color: AppColors.divider,
-                                  indent: AppSpacing.md,
-                                  endIndent: AppSpacing.md,
-                                ),
-                                // 2026-11-22 多设备：设备选择放在扫码连接下方，
-                                // 点击后向左侧展开二级菜单，风格与主菜单一致。
-                                _buildDeviceSelectorMenuItem(),
-                              ],
+                              ),
                             ),
                           ),
                         ),
@@ -683,9 +765,18 @@ class _MainPageState extends State<MainPage>
       offset.dx - size.width - AppSpacing.componentGap,
       AppSpacing.md,
     );
+    final top = offset.dy + size.height + AppSpacing.sm;
+    // 2026-12-05 UI 缺陷修复：子菜单原来固定 maxHeight 360，横屏/小屏时
+    // 会伸出屏幕底部被 Stack 裁掉，列表最后几行永远看不到。这里按实际
+    // 屏幕高度动态收紧上限，保证整块面板始终落在屏幕内并可完整滚动。
+    final screenHeight = MediaQuery.of(context).size.height;
+    final panelMaxHeight = max(
+      120.0,
+      min(360.0, screenHeight - top - AppSpacing.md),
+    );
     return Positioned(
       left: left,
-      top: offset.dy + size.height + AppSpacing.sm,
+      top: top,
       width: size.width,
       child: RepaintBoundary(
         child: AnimatedBuilder(
@@ -709,18 +800,18 @@ class _MainPageState extends State<MainPage>
             child: Container(
               clipBehavior: Clip.antiAlias,
               decoration: BoxDecoration(
-                color: AppColors.surface,
+                color: AppColors.surfaceRaised,
                 borderRadius: BorderRadius.circular(AppSpacing.borderRadius),
-                boxShadow: [
+                boxShadow: const [
                   BoxShadow(
-                    color: Colors.black.withValues(alpha: 0.3),
+                    color: AppColors.shadow,
                     blurRadius: 12,
-                    offset: const Offset(0, 4),
+                    offset: Offset(0, 4),
                   ),
                 ],
               ),
               child: ConstrainedBox(
-                constraints: const BoxConstraints(maxHeight: 360),
+                constraints: BoxConstraints(maxHeight: panelMaxHeight),
                 child: SingleChildScrollView(
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
@@ -799,7 +890,7 @@ class _MainPageState extends State<MainPage>
     // 点击时的 highlightColor 完全一致，对勾位置/尺寸/颜色与「自动 Enter」
     // 行尾的绿色对勾一致，因此两套菜单的视觉语言保持一致。
     final highlightColor =
-        device.isActive ? const Color(0x0DFFFFFF) : Colors.transparent;
+        device.isActive ? AppColors.selectedTint : Colors.transparent;
     // 面板本身是圆角容器；高亮块必须跟着同样的圆角并裁剪，否则首/尾行的
     // 高亮会盖住面板圆角、露出方形边。
     final rowBorderRadius = BorderRadius.only(
@@ -815,11 +906,11 @@ class _MainPageState extends State<MainPage>
       child: InkWell(
         onTap: () => _handleDeviceSelected(device.deviceKey),
         onLongPress: () => _confirmRemoveDevice(device),
-        splashColor: const Color(0x1AFFFFFF),
+        splashColor: AppColors.pressSplash,
         // 选中行已经有常驻高亮底色，按压时不再叠加同一层 highlight，
         // 保证「选中行按压」与「普通行按压」的视觉亮度一致。
         highlightColor:
-            device.isActive ? Colors.transparent : const Color(0x0DFFFFFF),
+            device.isActive ? Colors.transparent : AppColors.pressHighlight,
         customBorder: RoundedRectangleBorder(borderRadius: rowBorderRadius),
         child: Padding(
           padding: const EdgeInsets.all(AppSpacing.componentPadding),
@@ -887,6 +978,12 @@ class _MainPageState extends State<MainPage>
               child: const Text('取消'),
             ),
             FilledButton(
+              // 删除是不可逆操作：在黑白风格里唯一使用信号红实心块，
+              // 与「连接」等普通白色主按钮形成危险等级区分。
+              style: FilledButton.styleFrom(
+                backgroundColor: AppColors.error,
+                foregroundColor: AppColors.onError,
+              ),
               onPressed: () => Navigator.of(context).pop(true),
               child: const Text('删除'),
             ),
@@ -946,8 +1043,8 @@ class _MainPageState extends State<MainPage>
       color: Colors.transparent,
       child: InkWell(
         onTap: onTap,
-        splashColor: const Color(0x1AFFFFFF),
-        highlightColor: const Color(0x0DFFFFFF),
+        splashColor: AppColors.pressSplash,
+        highlightColor: AppColors.pressHighlight,
         customBorder: borderRadius != null
             ? RoundedRectangleBorder(borderRadius: borderRadius)
             : null,
@@ -961,6 +1058,10 @@ class _MainPageState extends State<MainPage>
                 child: Text(
                   text,
                   style: AppTextStyles.label,
+                  // 2026-12-05 UI 缺陷修复：320dp 窄屏上「撤回上次输入」
+                  // 会折行把该行撑高、与其它菜单项不等高；统一单行省略。
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                 ),
               ),
             ],
@@ -980,8 +1081,8 @@ class _MainPageState extends State<MainPage>
       color: Colors.transparent,
       child: InkWell(
         onTap: onTap,
-        splashColor: const Color(0x1AFFFFFF),
-        highlightColor: const Color(0x0DFFFFFF),
+        splashColor: AppColors.pressSplash,
+        highlightColor: AppColors.pressHighlight,
         child: Padding(
           padding: const EdgeInsets.all(AppSpacing.componentPadding),
           child: Row(
@@ -992,6 +1093,10 @@ class _MainPageState extends State<MainPage>
                 child: Text(
                   text,
                   style: AppTextStyles.label,
+                  // 2026-12-05 UI 缺陷修复：320dp 窄屏上「撤回上次输入」
+                  // 会折行把该行撑高、与其它菜单项不等高；统一单行省略。
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                 ),
               ),
               const SizedBox(width: AppSpacing.sm),
@@ -1015,7 +1120,9 @@ class _MainPageState extends State<MainPage>
       child: Icon(
         isEnabled ? Icons.check : Icons.close,
         key: ValueKey(isEnabled),
-        color: isEnabled ? AppColors.success : AppColors.error,
+        // 黑白风格下：开启=纯白对勾（正常），关闭=中灰叉（停用）。
+        // 关闭“自动 Enter”是用户的正常设置，不是错误，因此不使用信号红。
+        color: isEnabled ? AppColors.success : AppColors.textSecondary,
         size: 18,
       ),
     );
@@ -1031,7 +1138,7 @@ class _MainPageState extends State<MainPage>
         shape: BoxShape.circle,
         boxShadow: [
           BoxShadow(
-            color: color.withOpacity(0.5),
+            color: color.withValues(alpha: 0.5),
             blurRadius: 4,
             spreadRadius: 2,
           ),
@@ -1111,16 +1218,18 @@ class _MainPageState extends State<MainPage>
               if (lockedCorners != null)
                 Positioned.fill(
                   child: TweenAnimationBuilder<double>(
-                    tween: Tween<double>(begin: 0, end: 0.16),
+                    tween: Tween<double>(begin: 0, end: 1),
                     duration: const Duration(milliseconds: 160),
-                    builder: (context, opacity, _) {
+                    builder: (context, progress, _) {
+                      // 用配色 token 表达「扫码成功轻遮罩」，避免散落硬编码。
                       return ColoredBox(
-                        color: Colors.black.withOpacity(opacity),
+                        color: AppColors.cameraSuccessScrim
+                            .withValues(alpha: 0.16 * progress),
                       );
                     },
                   ),
                 ),
-              // Layer 2: 单 painter 承载待机呼吸 + 白到绿 + 四角吸附
+              // Layer 2: 单 painter 承载待机呼吸 + 待机白到信号色 + 四角吸附
               Positioned.fill(
                 child: _QrScanOverlay(
                   targetCorners: lockedCorners,
@@ -1129,22 +1238,30 @@ class _MainPageState extends State<MainPage>
                 ),
               ),
               // 右上角关闭按钮
+              // 2026-12-05 UI 缺陷修复：原来的可点区域只有 32x32，低于
+              // Material 建议的 48x48 触摸目标，相机页单手点击容易点空。
+              // 这里在按钮外补 8dp 透明 padding 把命中区扩到 48x48；
+              // 32dp 的视觉尺寸与 top/right 8dp 的视觉位置完全不变。
               Positioned(
-                top: 8,
-                right: 8,
+                top: 0,
+                right: 0,
                 child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
                   onTap: () => _controller.exitQrScanMode(),
-                  child: Container(
-                    width: 32,
-                    height: 32,
-                    decoration: BoxDecoration(
-                      color: Colors.black.withOpacity(0.5),
-                      shape: BoxShape.circle,
-                    ),
-                    child: const Icon(
-                      Icons.close,
-                      color: Colors.white,
-                      size: 18,
+                  child: Padding(
+                    padding: const EdgeInsets.all(8),
+                    child: Container(
+                      width: 32,
+                      height: 32,
+                      decoration: const BoxDecoration(
+                        color: AppColors.cameraControlScrim,
+                        shape: BoxShape.circle,
+                      ),
+                      child: const Icon(
+                        Icons.close,
+                        color: AppColors.cameraForeground,
+                        size: 18,
+                      ),
                     ),
                   ),
                 ),
@@ -1253,30 +1370,34 @@ class _MainPageState extends State<MainPage>
     return Container(
       color: AppColors.inputFill,
       padding: const EdgeInsets.all(AppSpacing.lg),
+      // 2026-12-05 UI 缺陷修复：横屏 + 大字体时错误页内容会超出相机区域
+      // 被裁掉，包一层滚动保证说明文字与「手动输入 IP」始终可达。
       child: Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(
-              permissionDenied ? Icons.videocam_off : Icons.error_outline,
-              color: AppColors.textHint,
-              size: 36,
-            ),
-            const SizedBox(height: AppSpacing.md),
-            Text(
-              permissionDenied ? '权限被拒绝，请去系统设置开启相机权限' : '相机不可用，请重试',
-              textAlign: TextAlign.center,
-              style: AppTextStyles.label,
-            ),
-            const SizedBox(height: AppSpacing.sm),
-            TextButton(
-              onPressed: () {
-                _controller.exitQrScanMode();
-                _showManualServerDialog();
-              },
-              child: const Text('手动输入 IP'),
-            ),
-          ],
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                permissionDenied ? Icons.videocam_off : Icons.error_outline,
+                color: AppColors.textHint,
+                size: 36,
+              ),
+              const SizedBox(height: AppSpacing.md),
+              Text(
+                permissionDenied ? '权限被拒绝，请去系统设置开启相机权限' : '相机不可用，请重试',
+                textAlign: TextAlign.center,
+                style: AppTextStyles.label,
+              ),
+              const SizedBox(height: AppSpacing.sm),
+              TextButton(
+                onPressed: () {
+                  _controller.exitQrScanMode();
+                  _showManualServerDialog();
+                },
+                child: const Text('手动输入 IP'),
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -1604,13 +1725,26 @@ class _QrScanOverlayPainter extends CustomPainter {
       targetColor,
       result == _QrScanResult.none ? 0.0 : resultProgress,
     )!;
-    final linePaint = Paint()
-      ..color = color
-      ..strokeWidth = locked ? 3.5 : 3
+    final double strokeWidth = locked ? 3.5 : 3;
+
+    // 2026-12-05 UI 缺陷修复：相机画面亮度不可控，近白角线叠在浅色画面上
+    // 几乎看不见。先画一层加粗黑色衬底，再画信号色角线，保证任何画面下
+    // 都清晰可见；角线的位置、长度、圆角完全不变。
+    final haloPaint = Paint()
+      ..color = AppColors.cameraHaloScrim
+      ..strokeWidth = strokeWidth + 3
       ..strokeCap = StrokeCap.round
       ..strokeJoin = StrokeJoin.round
       ..style = PaintingStyle.stroke;
 
+    final linePaint = Paint()
+      ..color = color
+      ..strokeWidth = strokeWidth
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round
+      ..style = PaintingStyle.stroke;
+
+    _drawCornerSet(canvas, corners, haloPaint);
     _drawCornerSet(canvas, corners, linePaint);
   }
 
