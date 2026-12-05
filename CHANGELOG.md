@@ -15,6 +15,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [2.10.6] - 2026-12-05
+
+### Changed
+
+- Android: the header connection text is now always paper white; the red / amber / green state colour is carried only by the small status dot, so a disconnected state no longer paints the whole label red
+- Android: the "connected / normal" semantic colour is green again (the same green used before v2.10.5). It is used for the connection dot, the Auto Enter check, the selected-device check and the QR success corners; text stays white
+- Android: every in-field label now shares one vertical nudge and sits 1 px higher inside its own field — the connection status, "more actions", all menu rows (refresh / recall / Auto Enter / scan / device selection), the device names in the device submenu and the empty-state line. Only the text render position changes; font size, line height, row height and every layout dimension stay exactly the same
+
+### Notes
+
+- No protocol, QR payload, pairing or desktop behaviour change
+
+---
+
+### 变更
+
+- 手机端：顶部连接状态文字统一改为纸白色，红 / 琥珀 / 绿只由左侧小状态灯表达；未连接时不再把整行文字染红
+- 手机端：「已连接 / 正常」语义色恢复为绿色（v2.10.5 之前的绿色），用于连接状态灯、自动 Enter 对勾、设备选中对勾与扫码成功角线；文字本身保持白色
+- 手机端：所有「框内文字」统一使用同一套垂直微调，在各自文本框内上移 1px —— 包括连接状态、「更多功能操作」、菜单里的刷新连接/撤回上次输入/自动 Enter/扫码连接/设备选择、设备选择子菜单里的设备名，以及空态提示。只改变文字渲染位置，字号、行高、行高与所有布局尺寸完全不变
+
+### 说明
+
+- 协议、二维码内容、配对逻辑与桌面端行为均未变化
+
+---
+
 ## [2.10.5] - 2026-12-05
 
 ### Changed

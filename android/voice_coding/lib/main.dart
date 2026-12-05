@@ -40,7 +40,11 @@ class _MainPageState extends State<MainPage>
     with WidgetsBindingObserver, TickerProviderStateMixin {
   static const double _headerControlHeight = 48;
   static const double _statusTextHorizontalOffset = 2;
-  static const double _headerTextVerticalOffset = 0;
+  // 2026-12-05：所有「框内文字」——顶部连接状态、「更多功能操作」、菜单里
+  // 的刷新连接/撤回上次输入/自动 Enter/扫码连接/设备选择，以及设备选择
+  // 子菜单里的设备名——共用同一套垂直微调：文字在自身文本框内整体上移
+  // 1px（只移动文字渲染位置，不改字号、行高、行距和任何布局尺寸）。
+  static const double _textVerticalOffset = -1;
   static const double _menuWarmupOpacity = 0.001;
   static const Duration _qrOpenAfterKeyboardDelay = Duration(milliseconds: 280);
   static const EventChannel _keyboardInsetsChannel =
@@ -500,14 +504,16 @@ class _MainPageState extends State<MainPage>
                   child: Transform.translate(
                     offset: const Offset(
                       _statusTextHorizontalOffset,
-                      _headerTextVerticalOffset,
+                      _textVerticalOffset,
                     ),
                     child: Text(
                       connectionText,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
+                      // 2026-12-05：状态文字统一纸白，红/黄/绿只由左侧
+                      // 状态灯表达，避免整行文字被染成红色显得像报错。
                       style: AppTextStyles.label.copyWith(
-                        color: connectionDotColor,
+                        color: AppColors.textPrimary,
                         height: 1,
                       ),
                     ),
@@ -558,7 +564,7 @@ class _MainPageState extends State<MainPage>
               const SizedBox(width: AppSpacing.sm),
               Expanded(
                 child: Transform.translate(
-                  offset: const Offset(0, _headerTextVerticalOffset),
+                  offset: const Offset(0, _textVerticalOffset),
                   child: Text(
                     '更多功能操作',
                     overflow: TextOverflow.ellipsis,
@@ -841,13 +847,18 @@ class _MainPageState extends State<MainPage>
               ),
               const SizedBox(width: AppSpacing.sm),
               Expanded(
-                child: Text(
-                  '暂无已配对设备，请先扫码连接',
-                  // 用 label 的字号/行高（只换颜色与字重）保证空态行与
-                  // 右侧菜单项高度一致，不出现半像素级参差。
-                  style: AppTextStyles.label.copyWith(
-                    color: AppColors.textHint,
-                    fontWeight: FontWeight.w400,
+                // 空态文字与设备名、菜单项共用同一套垂直微调（上移 1px），
+                // 保证三种「框内文字」在同一列里基线完全一致。
+                child: Transform.translate(
+                  offset: const Offset(0, _textVerticalOffset),
+                  child: Text(
+                    '暂无已配对设备，请先扫码连接',
+                    // 用 label 的字号/行高（只换颜色与字重）保证空态行与
+                    // 右侧菜单项高度一致，不出现半像素级参差。
+                    style: AppTextStyles.label.copyWith(
+                      color: AppColors.textHint,
+                      fontWeight: FontWeight.w400,
+                    ),
                   ),
                 ),
               ),
@@ -924,7 +935,10 @@ class _MainPageState extends State<MainPage>
                 // 兼容个别字体行高小于菜单图标的场景，实际等高主要来自设备行
                 // 与菜单行都使用 AppTextStyles.label 的同一套文本行高。
                 child: Transform.translate(
-                  offset: const Offset(_statusTextHorizontalOffset, 0),
+                  offset: const Offset(
+                    _statusTextHorizontalOffset,
+                    _textVerticalOffset,
+                  ),
                   child: ConstrainedBox(
                     constraints: const BoxConstraints(minHeight: 18),
                     child: RepaintBoundary(
@@ -1055,13 +1069,17 @@ class _MainPageState extends State<MainPage>
               Icon(icon, color: AppColors.textPrimary, size: 18),
               const SizedBox(width: AppSpacing.sm),
               Expanded(
-                child: Text(
-                  text,
-                  style: AppTextStyles.label,
-                  // 2026-12-05 UI 缺陷修复：320dp 窄屏上「撤回上次输入」
-                  // 会折行把该行撑高、与其它菜单项不等高；统一单行省略。
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
+                // 与顶部状态文字、设备名共用同一套垂直微调：框内文字上移 1px。
+                child: Transform.translate(
+                  offset: const Offset(0, _textVerticalOffset),
+                  child: Text(
+                    text,
+                    style: AppTextStyles.label,
+                    // 2026-12-05 UI 缺陷修复：320dp 窄屏上「撤回上次输入」
+                    // 会折行把该行撑高、与其它菜单项不等高；统一单行省略。
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
                 ),
               ),
             ],
@@ -1090,13 +1108,17 @@ class _MainPageState extends State<MainPage>
               Icon(icon, color: AppColors.textPrimary, size: 18),
               const SizedBox(width: AppSpacing.sm),
               Expanded(
-                child: Text(
-                  text,
-                  style: AppTextStyles.label,
-                  // 2026-12-05 UI 缺陷修复：320dp 窄屏上「撤回上次输入」
-                  // 会折行把该行撑高、与其它菜单项不等高；统一单行省略。
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
+                // 与顶部状态文字、设备名共用同一套垂直微调：框内文字上移 1px。
+                child: Transform.translate(
+                  offset: const Offset(0, _textVerticalOffset),
+                  child: Text(
+                    text,
+                    style: AppTextStyles.label,
+                    // 2026-12-05 UI 缺陷修复：320dp 窄屏上「撤回上次输入」
+                    // 会折行把该行撑高、与其它菜单项不等高；统一单行省略。
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
                 ),
               ),
               const SizedBox(width: AppSpacing.sm),
