@@ -10,7 +10,6 @@
   - 读取 planning-with-files-zh skill 说明。
   - 检查仓库根目录，确认此前缺少 `task_plan.md`、`progress.md`、`findings.md`。
   - 读取 PWF 模板并查看仓库顶层结构。
-  - 查询 ByteRover 长期记忆，未找到相关仓库背景。
 - 创建/修改的文件：
   - 新增 `task_plan.md`
   - 新增 `findings.md`
@@ -290,7 +289,7 @@
   - 用户要求“完成之后 push”。
   - 检查 Git 状态，确认当前 `task_plan.md`、`progress.md`、`findings.md` 被 `.gitignore` 忽略且未被 Git 跟踪。
   - 根据仓库全局 PWF 规则和本次 push 要求，准备从 `.gitignore` 中移除 PWF 三件套忽略规则。
-  - 保持 `CLAUDE.md`、`AGENTS.md`、`.brv/`、Python cache 等本地 agent/config/artifact 文件继续忽略，不纳入提交。
+  - 保持 `CLAUDE.md`、`AGENTS.md`、Python cache 等本地 agent/config/artifact 文件继续忽略，不纳入提交。
 
 ### 阶段 9：GNOME Wayland 输入后端实现
 - **状态：** complete
@@ -1111,7 +1110,7 @@
 - 已在仓库根创建本地 `AGENTS.md` 与 `CLAUDE.md`，两份文件均为 123 行、10885 字节，H1 均为 `# Repository Agent Markdown`。
 - 两份配置基于本次逐文件审查整理了项目定位、目录职责、QR/WebSocket/ACK 数据流、Android 与 PC 分层、GNOME Wayland/托盘边界、按改动范围验证矩阵、Release、PWF/Git/凭据规则及已知风险。
 - 已显式记录 `.claude/settings.local.json` 与 `.claude/skills/pc-hot-restart/` 为历史跟踪例外；未来仓库 Skill 需要 `.agents/skills/` 与 `.claude/skills/` 两份实体副本同步，且禁止写入凭据。
-- `.gitignore` 已正确忽略根 `CLAUDE.md` / `AGENTS.md`、`.brv/`、`.workflows/` 和 `.tmp/`，PWF 三件套仍保持跟踪，因此本次无需修改 `.gitignore`，也不会 force-add 两份本地 Agent 文档。
+- `.gitignore` 已正确忽略根 `CLAUDE.md` / `AGENTS.md`、`.workflows/` 和 `.tmp/`，PWF 三件套仍保持跟踪，因此本次无需修改 `.gitignore`，也不会 force-add 两份本地 Agent 文档。
 - 配置验证结果：
   - `cmp -s AGENTS.md CLAUDE.md`：通过，两份 SHA-256 均为 `bca0747cd9d42114573e179f80e89ffd09cdfd9e2b24c09c571e8dd39e0ac8f6`。
   - H1 检查：两份均为 `# Repository Agent Markdown`。

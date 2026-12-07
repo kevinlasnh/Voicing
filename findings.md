@@ -8,7 +8,6 @@
 - PC 端目录包含 Python 文件：`voice_coding.py`、`voicing_protocol.py`、`network_recovery.py`、`platform_*` 等。
 - Android 端目录包含 `voice_coding` 工程。
 - 协议目录包含 `voicing_protocol_contract.json`。
-- ByteRover 长期记忆对 `Voicing 仓库 用途 架构`、`voice coding PC Android protocol`、`Voicing voicing_protocol network recovery` 三个查询均无匹配记录，说明当前主题尚未沉淀到长期知识库。
 - README 明确项目定位：Voicing 将手机语音输入法输出实时发送到电脑光标处，面向和桌面 AI Agent 对话时减少打字。
 - 当前版本号为 2.9.4；桌面端支持 Windows/macOS/Linux，手机端为 Android；README 明确 macOS 和 Linux 桌面端仍处内测。
 - PC 端是 Python + PyQt5 托盘应用：后台启动 WebSocket server，托盘菜单提供显示 QR、同步输入、开机自启、打开日志、退出。
@@ -76,7 +75,6 @@
 
 ## 资源
 - 本地仓库：`/home/kevinlasnh/Projects/Voicing`
-- ByteRover 查询：无相关历史召回。
 
 ## 视觉/浏览器发现
 - 未使用视觉或浏览器工具。
@@ -290,7 +288,7 @@
 - 当前工作树共有 86 个实际文件，总大小约 2.21 MB；所有文件在会话开始时均已被 Git 跟踪。
 - `.claude/settings.local.json` 是 Claude Code 本机权限白名单；`.claude/skills/pc-hot-restart/` 是 Windows PowerShell 热重启 Skill，但其文档示例仍硬编码旧路径 `C:\Zero\Doc\Cloud\GitHub\Voice-Coding`，脚本本身则能从 `$PSScriptRoot` 正确反推仓库根目录。
 - `.github/workflows/release.yml` 由 `v*` tag 触发，固定 Flutter 3.27.0、Java 17、Python 3.12，先做 Android/PC 测试，再并行构建 APK、Windows EXE、macOS DMG、Linux standalone/DEB，最后生成 SHA256SUMS 并发布 GitHub Release；第三方 Actions 均使用 commit SHA 固定版本。
-- `.gitignore` 已忽略根目录 `AGENTS.md` / `CLAUDE.md`、`.brv/`、`.workflows/`、`.tmp/` 和常见构建产物；PWF 三件套未被忽略且当前已跟踪，符合当前全局策略。它尚未声明一般性的 `.claude/` / `.agents/` 隐藏目录规则，而 `.claude/` 当前已有被跟踪内容，需在仓库级 Agent Markdown 中明确其历史例外与同步边界。
+- `.gitignore` 已忽略根目录 `AGENTS.md` / `CLAUDE.md`、`.workflows/`、`.tmp/` 和常见构建产物；PWF 三件套未被忽略且当前已跟踪，符合当前全局策略。它尚未声明一般性的 `.claude/` / `.agents/` 隐藏目录规则，而 `.claude/` 当前已有被跟踪内容，需在仓库级 Agent Markdown 中明确其历史例外与同步边界。
 - 中英文根 README 与 Android README 一致描述当前版本 `2.9.9`：Android 手机把语音/文本经 TCP 9527 WebSocket 发到 Python/PyQt5 桌面端，扫码保存同一 PC 的多 IP 候选并自动恢复；Linux GNOME Wayland 通过 RemoteDesktop portal 和终端感知粘贴模式输入。
 - `CONTRIBUTING.md` 要求 Python 遵循 PEP 8、Dart 保持现有主题与 controller 分层；用户可见行为必须同步 CHANGELOG、根 README 和相关子目录文档；Android 原生层改动必须重新安装完整 APK 验证，不能只做 Flutter hot restart。
 
