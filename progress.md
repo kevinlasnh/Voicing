@@ -1661,3 +1661,13 @@
 - 全量检查：143 tests / 1.0s 全绿（wall 1.15s ≤5s）；PC 全量 py_compile 通过；release.yml YAML 解析通过；`git diff --check` 干净。
 - 版本：pubspec 2.10.7+23 / APP_VERSION 2.10.7 / CHANGELOG [2.10.7] 双语块 / README badge 与 tag 示例同步；Android 代码零改动（APK 仅版本号同步）。
 - 待办：commit + push → 触发 release → 下载 DEB 安装 → 真实进程退出/重启验收。
+
+
+### v2.10.7 发版与本机安装验收（2026-12-09 10:00–10:26）
+- push：`aa27347..81144d5` 直连成功（本轮代理可用，未用 Git Data API 兜底）。
+- Action run `48209580429`（head 81144d5，手动发布不含 Windows）全绿；Release `v2.10.7` 资产：APK 32,420,819B（a2ef1bbb…）、Linux DEB 75,802,458B（33731a56…）、standalone 76,812,760B（77f8b434…）、SHA256SUMS。
+- DEB 下载：单连接仅 ~80KB/s，12 路并行 + 分片断点续传（其中 2 片中途断流，按已有字节续传到齐）后 10:24 完成；`sha256sum -c SHA256SUMS.txt` OK；`dpkg-deb -f` Version 2.10.7。
+- 安装：`sudo -n dpkg -i` 2.10.6 → **2.10.7**；`/opt/voicing/voicing` SHA256 `77f8b434…` = Release standalone digest；`systemd-run --user --unit=voicing-manual` 拉起，pid 30030/30032，双地址 9527 监听、托盘就绪、启动 0 ERROR/WARNING。
+- 真实「退出→再次启动」验收（DBusMenu 点「退出应用」，等价托盘点退出）：退出耗时 **0.63s**，进程全部消失、9527 监听清零、`voicing.lock` 已释放；日志出现「WebSocket server 监听已全部关闭」「WebSocket server 线程已退出」「=== Voicing 退出 ===」；随后再次启动成功（pid 30193/30195，双地址监听、托盘就绪），没有出现「Voicing 已经在运行」。
+- 限制：卡住注入的极端场景无法在实机人为制造，已由 143 项单测（含子进程非 daemon 线程卡住时进程 <2s 退出用例）与 dev 真实链路（2.44s 退出、exit 0）覆盖；实机验证的是正常退出/重启路径。
+- 手机端 APK 未重装（Android 代码零改动，协议未变）；手机 App 在前台时会自动重连新版 PC。

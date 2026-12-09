@@ -771,3 +771,5 @@
 - **退出兜底必须用 `os._exit`**：只修 `wait_closed` 超时不够，解释器仍会 join 卡住的 to_thread 非 daemon 线程。正确顺序：有界 join server 线程 → `logging.shutdown()` flush → `os._exit(0)`；flock 由内核随进程退出释放。[设计决策·confirmed]
 - **同类分支一并修**：网络接口变化触发的监听重绑走同一段 finally，旧实现同样可能被卡住的连接处理器拖死（表现为手机在线时重绑后再也没有监听）；本次共用 `_close_servers_bounded` 一并覆盖。[代码·confirmed]
 - **参数落点**：项目 PC 端参数统一在 `pc/voicing_tuning.py`（PyInstaller onefile 运行时无稳定可写外部 YAML，故用 `VOICING_*` 环境变量覆盖 + 启动日志打印生效值），本次两个新参数按同一约定加入，不引入第二套配置机制。[代码·confirmed]
+
+- **v2.10.7 实机验收数据**：DBusMenu 点「退出应用」后 0.63s 进程消失、9527 监听清零、flock 释放；再次启动监听恢复、无单实例弹窗；退出日志完整（监听已全部关闭 / server 线程已退出 / Voicing 退出）。DEB 下载在单连 ~80KB/s 条件下用 12 路并行 + 分片断点续传（两片中途断流后按已有字节续传）到齐。[实机·confirmed]
