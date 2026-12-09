@@ -33,6 +33,9 @@ _DEFAULTS: dict[str, Any] = {
     "TAILSCALE_PROBE_TTL_SEC": 5.0,        # tailscale CLI 结果缓存（子进程 ~8ms，单独缩短频率）
     "TAILSCALE_PROBE_TIMEOUT_SEC": 3.0,
     "SERVER_RETRY_DELAY_SEC": 2.0,         # 无可用监听地址时的重试间隔
+    # 退出/生命周期：关闭监听最多等多久；进程退出前最多等 server 线程多久
+    "SERVER_SHUTDOWN_TIMEOUT_SEC": 2.0,
+    "APP_EXIT_JOIN_TIMEOUT_SEC": 3.0,
     # WebSocket：协议层心跳只用于尽快发现死连接，App 层 ping/pong 契约不变
     "WS_PING_INTERVAL_SEC": 20.0,
     "WS_PING_TIMEOUT_SEC": 10.0,
@@ -115,6 +118,8 @@ REBIND_CONFIRMATIONS = _VALUES["REBIND_CONFIRMATIONS"]
 TAILSCALE_PROBE_TTL_SEC = _VALUES["TAILSCALE_PROBE_TTL_SEC"]
 TAILSCALE_PROBE_TIMEOUT_SEC = _VALUES["TAILSCALE_PROBE_TIMEOUT_SEC"]
 SERVER_RETRY_DELAY_SEC = _VALUES["SERVER_RETRY_DELAY_SEC"]
+SERVER_SHUTDOWN_TIMEOUT_SEC = _VALUES["SERVER_SHUTDOWN_TIMEOUT_SEC"]
+APP_EXIT_JOIN_TIMEOUT_SEC = _VALUES["APP_EXIT_JOIN_TIMEOUT_SEC"]
 WS_PING_INTERVAL_SEC = _VALUES["WS_PING_INTERVAL_SEC"]
 WS_PING_TIMEOUT_SEC = _VALUES["WS_PING_TIMEOUT_SEC"]
 WS_CLOSE_TIMEOUT_SEC = _VALUES["WS_CLOSE_TIMEOUT_SEC"]
@@ -142,6 +147,10 @@ def _groups() -> list[tuple[str, tuple[str, ...]]]:
                 "TAILSCALE_PROBE_TIMEOUT_SEC",
                 "SERVER_RETRY_DELAY_SEC",
             ),
+        ),
+        (
+            "退出/生命周期",
+            ("SERVER_SHUTDOWN_TIMEOUT_SEC", "APP_EXIT_JOIN_TIMEOUT_SEC"),
         ),
         (
             "WebSocket",

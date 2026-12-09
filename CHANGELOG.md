@@ -15,6 +15,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [2.10.7] - 2026-12-09
+
+### Fixed
+
+- Desktop: quitting from the tray no longer leaves a hung process behind. If a text-injection worker thread was stuck in a clipboard / keyboard call that never returns, interpreter shutdown kept joining that thread forever: the app disappeared from the tray but stayed in the background, held the single-instance lock and every later launch only showed "Voicing is already running". Shutdown now bounds both the listener-close wait and the WebSocket-thread join, then force-exits the process, so a manual quit always releases the single-instance lock and the next launch succeeds
+- Desktop: the same bounded close also fixes the rare state where a network-interface change stopped the WebSocket listeners and never re-bound them while the phone was connected
+
+### Notes
+
+- No protocol, QR payload, pairing or Android behaviour change; the rebuilt APK is only version-synced
+
+---
+
+### 修复
+
+- 桌面端：托盘「退出应用」不再留下卡死的后台进程。如果文本注入的工作线程卡在剪贴板 / 键盘调用里不返回，解释器退出会一直等这个线程：应用从托盘消失但进程还在后台运行，占着单实例锁，之后再启动只会提示「Voicing 已经在运行」。现在关闭监听与等待 WebSocket 线程都有硬超时，随后强制结束进程，因此手动退出一定释放单实例锁，下一次启动必然成功
+- 桌面端：同一套有界关闭顺带修掉「网络接口变化导致监听重建卡住、手机在线时 WebSocket 监听再也不恢复」的偶发状态
+
+### 说明
+
+- 协议、二维码内容、配对逻辑与 Android 代码均未变化；重新构建的 APK 仅是版本号同步
+
+---
+
 ## [2.10.6] - 2026-12-05
 
 ### Changed

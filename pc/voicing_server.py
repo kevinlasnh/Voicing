@@ -483,6 +483,49 @@ async def _wait_for_stable_network_change(bound_hosts: list[str]) -> Optional[li
     return None
 
 
+async def _close_servers_bounded(
+    servers: list,
+    bound_hosts: list[str],
+) -> None:
+    """关闭所有监听，并给「等待连接处理器结束」加硬超时。
+
+    2026-12-09 修复退出卡死（现场：手机在线时点托盘「退出应用」进程不退，再次
+    启动只提示已经运行）：
+        * 连接处理器里如果卡住一次文本注入（``asyncio.to_thread`` 的工作线程卡在
+          剪贴板 / 键盘注入的系统调用上），``Server.close()`` 之后
+          ``wait_closed()`` 会一直等这些处理器结束，可能永远不返回；
+        * 退出流程走不到进程结束，单实例 flock 一直被占。
+
+    这里把整体等待收紧到 ``SERVER_SHUTDOWN_TIMEOUT_SEC``：超时就取消等待任务继续
+    往下走（卡住的注入线程由进程退出兜底处理，见 ``voice_coding.finalize_shutdown``）。
+    网络变化触发监听重建时也共用这段逻辑，避免重建过程被同一个连接拖住而永远没有监听。
+    """
+    if not servers:
+        return
+
+    hosts_text = ", ".join(f"{host}:{state.ws_port}" for host in bound_hosts) or "none"
+    LOGGER.info("WebSocket server closing listeners: %s", hosts_text)
+    for server in servers:
+        server.close()
+
+    wait_tasks = [asyncio.ensure_future(server.wait_closed()) for server in servers]
+    timeout = tuning.SERVER_SHUTDOWN_TIMEOUT_SEC
+    try:
+        # return_exceptions=True 与旧实现一致：单个 server 的关闭异常不扩散。
+        await asyncio.wait_for(
+            asyncio.gather(*wait_tasks, return_exceptions=True),
+            timeout=timeout,
+        )
+    except asyncio.TimeoutError:
+        LOGGER.warning(
+            "WebSocket 关闭监听等待 %.1fs 超时，取消剩余关闭等待"
+            "（通常是有连接处理器卡在阻塞的文本注入里）",
+            timeout,
+        )
+        return
+    LOGGER.info("WebSocket server 监听已全部关闭")
+
+
 async def start_server(
     *,
     services_factory: Callable[[], ClientServices],
@@ -537,18 +580,22 @@ async def start_server(
             LOGGER.error(f"WebSocket server error: {e}")
             await asyncio.sleep(tuning.SERVER_RETRY_DELAY_SEC)
         finally:
-            for server in servers:
-                server.close()
-            if servers:
-                LOGGER.info(
-                    "WebSocket server closing listeners: "
-                    f"{', '.join(f'{host}:{state.ws_port}' for host in bound_hosts)}"
-                )
-                await asyncio.gather(
-                    *(server.wait_closed() for server in servers),
-                    return_exceptions=True,
-                )
+            await _close_servers_bounded(servers, bound_hosts)
             network_interfaces.set_bound_server_ips([])
+
+
+def _cancel_remaining_tasks(loop: asyncio.AbstractEventLoop) -> None:
+    """取消退出时 event loop 里残留的任务，避免关闭时告警或线程悬停。"""
+    pending = [task for task in asyncio.all_tasks(loop) if not task.done()]
+    if not pending:
+        return
+    LOGGER.warning("WebSocket event loop 退出前取消 %d 个未完成任务", len(pending))
+    for task in pending:
+        task.cancel()
+    try:
+        loop.run_until_complete(asyncio.gather(*pending, return_exceptions=True))
+    except Exception as exc:  # noqa: BLE001 - 退出路径不再向上抛
+        LOGGER.debug("取消残留任务时出现异常: %s", exc)
 
 
 def run_server(
@@ -559,6 +606,12 @@ def run_server(
     """Run the server in a separate thread / 在单独线程中运行服务器。"""
     loop = asyncio.new_event_loop()
     asyncio.set_event_loop(loop)
-    loop.run_until_complete(
-        start_server(services_factory=services_factory, registry=registry)
-    )
+    try:
+        loop.run_until_complete(
+            start_server(services_factory=services_factory, registry=registry)
+        )
+    finally:
+        _cancel_remaining_tasks(loop)
+        loop.close()
+        asyncio.set_event_loop(None)
+        LOGGER.info("WebSocket server 线程已退出")

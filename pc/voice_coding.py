@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import os
 import subprocess
 import sys
 import threading
@@ -66,7 +67,7 @@ from voicing_state import AppState, UiSignals, state
 # Configuration / 配置
 # ============================================================
 APP_NAME = "Voicing"
-APP_VERSION = "2.10.6"
+APP_VERSION = "2.10.7"
 WS_PORT = WEBSOCKET_PORT      # WebSocket port
 AUTO_ENTER_SETTLE_DELAY_SEC = tuning.AUTO_ENTER_SETTLE_DELAY_SEC
 NATIVE_FONT_FAMILY = get_native_font_family()
@@ -392,6 +393,7 @@ def main():
 
     # Start WebSocket server in background thread
     ws_thread = threading.Thread(target=run_server, daemon=True)
+    state.ws_thread = ws_thread
     ws_thread.start()
 
     try:
@@ -399,6 +401,40 @@ def main():
     except RuntimeError as exc:
         logging.error(str(exc))
         show_fatal_message("Voicing 无法启动", str(exc))
+
+
+def finalize_shutdown(exit_code: int = 0, join_timeout: float | None = None) -> None:
+    """退出兜底：有界等待 WebSocket 线程后强制结束进程。
+
+    2026-12-09 修复「点退出后进程不退、再次启动提示已经在运行」：
+    ``asyncio.to_thread`` 的工作线程是非 daemon 线程，一次文本注入如果卡在系统 API
+    （剪贴板 / 键盘注入）里，Python 解释器退出会在
+    ``concurrent.futures.thread._python_exit`` 里 join 这个线程而永远退不出去；
+    进程活着就一直占用单实例 flock，下一次启动只能弹「Voicing 已经在运行」。
+
+    这里先给 server 线程一个有界等待（正常场景让关闭日志落盘），随后 ``os._exit``
+    直接结束进程：不依赖解释器 join 卡住的线程，单实例锁由内核随进程退出释放。
+    """
+    state.running = False
+    state.shutdown_event.set()
+
+    thread = state.ws_thread
+    if join_timeout is None:
+        join_timeout = tuning.APP_EXIT_JOIN_TIMEOUT_SEC
+    if thread is not None and thread.is_alive():
+        logging.info("退出：等待 WebSocket 线程结束（上限 %.1fs）", join_timeout)
+        thread.join(join_timeout)
+        if thread.is_alive():
+            logging.warning(
+                "退出：WebSocket 线程 %.1fs 内未结束（可能有连接处理器卡在阻塞注入），强制结束进程",
+                join_timeout,
+            )
+        else:
+            logging.info("退出：WebSocket 线程已结束")
+
+    logging.info("=== Voicing 退出 ===")
+    logging.shutdown()
+    os._exit(exit_code)
 
 
 def show_fatal_message(title: str, message: str) -> None:
@@ -422,4 +458,8 @@ if __name__ == "__main__":
     else:
         print("=== Running in DEV MODE (single instance check disabled) ===")
 
-    main()
+    try:
+        main()
+    finally:
+        # 无论主循环以何种方式结束，都走带硬超时的退出兜底，保证进程一定结束。
+        finalize_shutdown()

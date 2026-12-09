@@ -41,6 +41,7 @@ class AppState:
         self.qr_dialog = None  # QR 码弹窗（由 tray_ui 懒加载）
         self.ui_signals = None  # Qt UI 线程信号桥
         self.server_loop = None  # WebSocket server 所属 asyncio event loop
+        self.ws_thread = None  # WebSocket server 线程（退出兜底时要有界等待）
 
 
 state = AppState()
