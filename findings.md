@@ -761,3 +761,13 @@
 - **Git Data API 可以完整替代 git push 且不产生分叉**：按本地 commit 的 `tree / parent / author / committer / message` 逐字段通过 API 重建（blob → tree with base_tree → commit → PATCH ref），若内容、父提交、作者身份与时间戳完全一致，服务端算出的 tree 与 commit SHA 会和本地一模一样（本次 `7d0b466c…` / `e1fa0a9…` 均匹配），后续网络恢复时本地无需 rebase / reset。[API·实测]
 - **Release 资产下载仍要 12 路并行**：单连接约 57KB/s（75MB 需 20+ 分钟），12 路 `curl -r` 走 API asset 端点 3m39s 完成，且 SHA256 与 Release digest 一致。[本地命令·实测]
 
+
+
+## 2026-12-09 退出卡死根因与排查手法（v2.10.7）
+
+- **现象链**：托盘「退出应用」→ `tray_ui.quit_app` 置 `state.running=False` 并 `QApplication.quit()` → main 返回后进入解释器退出；只要有一个 `asyncio.to_thread` 工作线程卡住（非 daemon），`concurrent.futures.thread._python_exit` 里的 `Thread.join()` 就永不返回 → 进程存活、单实例 flock 不释放 → 再次启动只弹「Voicing 已经在运行」。日志表现为 server 线程打完「closing listeners / server closed」后再无输出。[实测·confirmed]
+- **稳定复现诀窍**：把 `voice_coding.type_text` 换成 `time.sleep(60)` 即可复现（dev wrapper 设 `state.ws_port=19527`，不干扰在用实例）；抓栈用 py-spy 0.4.4（可读 PyInstaller onefile 的 Python 栈；ptrace_scope=1 需 sudo）。[本地命令·实测]
+- **托盘菜单可脚本化**：比 pyatspi 更稳的做法是 DBusMenu —— `org.kde.StatusNotifierItem-<pid>-2` 的 `/MenuBar` 上 `GetLayout(0,-1,[])` 拿菜单树，`Event(id,"clicked",v,0)` 触发点击，「退出应用」id=1；可用于退出链路的自动化回归验收。[本地命令·实测]
+- **退出兜底必须用 `os._exit`**：只修 `wait_closed` 超时不够，解释器仍会 join 卡住的 to_thread 非 daemon 线程。正确顺序：有界 join server 线程 → `logging.shutdown()` flush → `os._exit(0)`；flock 由内核随进程退出释放。[设计决策·confirmed]
+- **同类分支一并修**：网络接口变化触发的监听重绑走同一段 finally，旧实现同样可能被卡住的连接处理器拖死（表现为手机在线时重绑后再也没有监听）；本次共用 `_close_servers_bounded` 一并覆盖。[代码·confirmed]
+- **参数落点**：项目 PC 端参数统一在 `pc/voicing_tuning.py`（PyInstaller onefile 运行时无稳定可写外部 YAML，故用 `VOICING_*` 环境变量覆盖 + 启动日志打印生效值），本次两个新参数按同一约定加入，不引入第二套配置机制。[代码·confirmed]

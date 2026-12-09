@@ -4,7 +4,7 @@
 系统检查当前仓库的结构、入口、依赖、运行方式和主要功能，向用户说明这个项目是在做什么。
 
 ## 当前阶段
-阶段 41（complete）
+阶段 49（in_progress）
 
 ## 各阶段
 
@@ -690,3 +690,25 @@
 **发布**：GitHub 主站 443 被网络阻断（DNS 被解析到异常 IP 20.6.7.17 / 57.155.223.240，git push 与 curl 均超时），改用 **GitHub Git Data API**（blob → tree → commit → 更新 ref）完整复刻本地 commit，得到的 commit SHA `e1fa0a9` 与本地完全一致（无分叉）；随后 `gh workflow run` 触发 Action。run `47520074590` 全绿，Release `v2.10.6` 发布：APK 32,420,814B、Linux DEB 75,798,846B、standalone 76,810,680B、SHA256SUMS。
 - DEB 12 路并行 Range 下载 3m39s，SHA256 `7f535b91…` 与 Release digest 一致；`dpkg -i` 由 2.10.5 → **2.10.6**；二进制 SHA256 `eccbf26c…` = standalone 资产 digest；重启后双地址 9527 监听、托盘就绪、启动 0 ERROR/WARNING。
 
+
+
+## 阶段 49：修复手动退出后进程不退、无法再次启动（v2.10.7，2026-12-09 09:44）
+
+**状态**：修复与回归验证完成，待推送/发版/安装。
+
+**用户要求**：手动把 Voicing quit 掉之后，必须能再次成功启动；修 bug 并完成待办规划、进度记录、推送、Release 与本机重装。
+
+**根因**：
+- 手机在线时点托盘「退出应用」，只要有连接处理器卡在阻塞的文本注入里，`Server.wait_closed()` 可能永远等不到连接结束；
+- `asyncio.to_thread` 的工作线程是非 daemon 线程，解释器退出时 `_python_exit` 会 join 它 → 进程永不退出 → 单实例 flock 一直被占 → 再次启动只弹「Voicing 已经在运行」。
+
+**实现**：
+- `pc/voicing_server.py`：新增 `_close_servers_bounded`（关闭监听等待上限 `SERVER_SHUTDOWN_TIMEOUT_SEC`，超时取消等待继续；退出与网络重绑共用）；`run_server` finally 取消残留任务、关闭 event loop 并打日志。
+- `pc/voice_coding.py`：新增 `finalize_shutdown`（有界 join server 线程 → `logging.shutdown()` → `os._exit`），`__main__` 用 try/finally 保证一定执行；`main()` 记录 `state.ws_thread`。
+- `pc/voicing_state.py`：`AppState` 增加 `ws_thread`。
+- `pc/voicing_tuning.py`：新增 `SERVER_SHUTDOWN_TIMEOUT_SEC=2.0`、`APP_EXIT_JOIN_TIMEOUT_SEC=3.0`。
+- `pc/tests/test_voicing_shutdown.py`：5 项回归测试。
+
+**验证**：143 tests / 1.0s 全绿；卡住注入场景真实 dev 链路 2.44s 退出（exit 0），正常场景 0.41s；py_compile、release.yml YAML、`git diff --check` 全通过。
+
+**待办**：commit/push → 触发 release → 下载 Linux DEB 安装 → 真实「退出→再次启动」验收 → 回填结果。

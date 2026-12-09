@@ -1648,3 +1648,16 @@
 - 安装：DEB 12 路并行 Range 下载 3m39s，SHA256 与 Release digest 一致；`dpkg -i` 2.10.5 → **2.10.6**；二进制 SHA256 `eccbf26c…` = standalone digest；`pkill -x voicing` 后 `setsid /opt/voicing/voicing` 启动，pid 115309/115314，双地址 9527 监听、托盘就绪、0 ERROR/WARNING。
 - 注意：本机 `pkill -f /opt/voicing/voicing` 会把执行该命令的 shell 自身一起杀掉（命令行也匹配），必须用 `pkill -x voicing`。
 
+
+
+### v2.10.7 修复「手动退出后进程不退、再次启动提示已运行」（2026-12-09 09:44–10:00）
+- 触发：09:44:41 托盘「退出应用」后旧进程（3876/4719）存活 4+ 分钟，9527 无监听；之后两次启动只弹「Voicing 已经在运行」，因为卡住的进程仍持有 `~/.local/share/Voicing/voicing.lock`（flock）。
+- 定位手法（可复用）：appindicator 的 DBusMenu 暴露在 `org.kde.StatusNotifierItem-<pid>-2` 的 `/MenuBar`，用 PyGObject 调 `com.canonical.dbusmenu.GetLayout/Event` 就能列出并点击「退出应用」（退出项 id=1），无需鼠标；py-spy 0.4.4 可附着 PyInstaller onefile 进程打印 Python 线程栈（ptrace_scope=1，需 sudo）。
+- 复现：dev 实例（真实 `main()` 流程，端口 19527 避开在用实例）+ 假客户端；把 `voice_coding.type_text` 换成 `time.sleep(60)`，假客户端发一条 text 后点退出 → 12s 后进程仍存活。py-spy 栈：MainThread 卡在 `concurrent/futures/thread._python_exit` → `Thread.join`；server 线程 event loop 空闲；日志停在关闭监听之后。
+- 根因：① 连接处理器卡住时 `Server.wait_closed()` 可能永久等待；② `asyncio.to_thread` 工作线程是非 daemon，解释器退出会 join 它 → 进程永不退出 → flock 不释放 → 再次启动失败。
+- 修复：`voicing_server._close_servers_bounded`（`wait_for` 上限 2s，超时取消等待并继续）；`run_server` finally 取消残留任务并 close loop；`voice_coding.finalize_shutdown`（有界 join server 线程 3s → `logging.shutdown()` flush → `os._exit`）；`__main__` finally 调用；`AppState.ws_thread`；新调参 `SERVER_SHUTDOWN_TIMEOUT_SEC=2.0`、`APP_EXIT_JOIN_TIMEOUT_SEC=3.0`（沿用 `VOICING_*` 环境变量体系）。
+- 回归测试：新增 `pc/tests/test_voicing_shutdown.py` 5 项（0.57s）：卡住 wait_closed 超时返回、正常关闭不触发超时、残留任务取消、子进程中非 daemon 线程卡住时进程 <2s 退出、退出等待 ≥ 关闭等待的参数关系。
+- 闭环验证（真实 dev 链路 + DBusMenu 点击退出）：卡住注入场景 2.44s 退出、exit_code=0；正常场景 0.41s 退出、exit_code=0；两者日志都出现「WebSocket server 线程已退出」「=== Voicing 退出 ===」。
+- 全量检查：143 tests / 1.0s 全绿（wall 1.15s ≤5s）；PC 全量 py_compile 通过；release.yml YAML 解析通过；`git diff --check` 干净。
+- 版本：pubspec 2.10.7+23 / APP_VERSION 2.10.7 / CHANGELOG [2.10.7] 双语块 / README badge 与 tag 示例同步；Android 代码零改动（APK 仅版本号同步）。
+- 待办：commit + push → 触发 release → 下载 DEB 安装 → 真实进程退出/重启验收。
