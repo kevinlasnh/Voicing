@@ -1672,3 +1672,11 @@
 - 限制：卡住注入的极端场景无法在实机人为制造，已由 143 项单测（含子进程非 daemon 线程卡住时进程 <2s 退出用例）与 dev 真实链路（2.44s 退出、exit 0）覆盖；实机验证的是正常退出/重启路径。
 - 手机端 APK 未重装（Android 代码零改动，协议未变）；手机 App 在前台时会自动重连新版 PC。
 - 10:28:07 手机 App 自动重连新版 PC（okhttp，10.10.0.221:36400，在线=1）；同时用本机 WebSocket 探针验证 v2.10.7 服务端握手（connected 消息）与 ping/pong 正常。
+
+## 2026-12-10 16:28:12 +0800 — 仓库拓扑整洁整理（repo-topology-hygiene-zh，personal-agent Phase 183）
+
+- 根 `AGENTS.md` / `CLAUDE.md` 的「关键目录」升级为「目录拓扑」，补齐 `pc/`、`android/voice_coding/`、`protocol/`、`.github/workflows/`、根文档与本地运行态说明。
+- 本仓规则明确 `AGENTS.md` / `CLAUDE.md` 被 `.gitignore` 忽略、禁止提交：本次只更新本地文件（两份逐字节一致），PWF/提交仅含进度记录；未改 `.gitignore` 策略。
+- 验证：`pc/` 单测 77 项 0.32s，其中 9 个 Error 是环境缺 `websockets` / `qrcode` 依赖（既存环境问题，非本轮文档改动）；仓库审计 ERROR 0。
+- 审计 WARN：根 `CHANGELOG.md`/`CONTRIBUTING.md`/`README.zh-CN.md` 属标准文档（预期）；103 个空目录全在忽略的 Android `.gradle/`/`build/` 构建产物内，不清理。
+- 本次无代码行为变化；commit + push PWF。

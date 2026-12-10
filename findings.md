@@ -773,3 +773,9 @@
 - **参数落点**：项目 PC 端参数统一在 `pc/voicing_tuning.py`（PyInstaller onefile 运行时无稳定可写外部 YAML，故用 `VOICING_*` 环境变量覆盖 + 启动日志打印生效值），本次两个新参数按同一约定加入，不引入第二套配置机制。[代码·confirmed]
 
 - **v2.10.7 实机验收数据**：DBusMenu 点「退出应用」后 0.63s 进程消失、9527 监听清零、flock 释放；再次启动监听恢复、无单实例弹窗；退出日志完整（监听已全部关闭 / server 线程已退出 / Voicing 退出）。DEB 下载在单连 ~80KB/s 条件下用 12 路并行 + 分片断点续传（两片中途断流后按已有字节续传）到齐。[实机·confirmed]
+
+## 2026-12-10 16:28:12 +0800 — Voicing 拓扑审计结论
+
+- 分类轴：按「桌面端 `pc/` + 移动端 `android/voice_coding/` + 共享协议 `protocol/` + CI 发版 `.github/workflows/`」；版本双处一致规则保持不变。
+- Agent md 本地化是仓库既有设计：`.gitignore` 第 107-108 行显式忽略 `AGENTS.md`/`CLAUDE.md`，因此拓扑文档只在本地生效；若要让远端也可见，需用户确认后改忽略策略。
+- 审计空目录噪音来自忽略的 Android 构建目录；不影响源码仓库拓扑判定，未清理。
