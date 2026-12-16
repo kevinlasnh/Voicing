@@ -1707,3 +1707,10 @@
 - 独立审计 layout-auditor 确认 8dp 纵向/12dp 横向判断，并指出间隙点击穿透风险与阴影裁剪问题，均已修复。
 - 文档：版本 2.10.9+25 / APP_VERSION 2.10.9；CHANGELOG [2.10.9] 双语块；4 份 README 同步气泡/间距描述、badge、tag、目录树；本地 AGENTS/CLAUDE 同步。
 - 待办：commit/push → 触发 release → 核验资产 → 回填。
+
+## 2026-12-16 19:50:38 +0800 — v2.10.9 发版与资产核验
+
+- commit：`321fe26 feat(android): independent bubble cells for menu and device list (v2.10.9)`（含代码/文档/PWF；原计划 PWF 单独提交因已随代码提交合并为同一提交）；直连 push `7410baf..321fe26`。
+- Action：`gh workflow run release.yml --ref main` → run `49788824135`（head `321fe26`）全绿（Prepare / Build Android APK / Build Linux / Publish success；Windows skipped）；CI `107 tests passed`、`flutter analyze` 0 issue。
+- Release `v2.10.9`：tag 指向 `321fe26`；资产 4 项齐全：`voicing.apk` 32,420,560B sha256 `8c0d685a95e6c397…`、`voicing-linux-amd64.deb` 75,806,110B `f6f49b623d3d4757…`、`voicing-linux-x86_64` 76,817,944B `1207dc8ba87fe58c…`、`SHA256SUMS.txt` 255B `5901868f0485a6d4…`；Release 正文含 `[2.10.9]` 英文块。
+- 收口：按红线未下载 APK、未安装 DEB；`dpkg-query` 确认本机 PC 仍为 2.10.7 且 `/opt/voicing/voicing` 进程存活（2825/3827）；手机端由用户自行从 Release 下载新 APK。

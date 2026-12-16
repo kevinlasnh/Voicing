@@ -800,3 +800,8 @@
 - 单气泡阴影在 `SingleChildScrollView` 下会被视口硬裁、遮罩下几乎不可见，去掉后视觉干净且无裁切；层次由 surfaceRaised + 圆角 + 8dp 间距表达。[预览·confirmed]
 - 真实 MainPage 360×780 实测：右侧 5 气泡 186..344（高 49、间距 8，首气泡 top=按钮 bottom+8）；左侧 3 设备气泡 16..174（高 49、间距 8，与右侧逐行对齐，横向间距 12）；空态气泡沿用旧文案与折行高度（约 91dp，旧面板同样折行，属既有行为）；点间隙不关菜单、点 backdrop 先收子菜单再收主菜单。[实测·confirmed]
 - `auto_scroll_text_test.dart` 旧夹具仍用已删除的整块面板/旧底色；已改为真实 `MenuCell`/`MenuCellColumn` + 主题，设备行补 18dp 对勾位，保持设备行与菜单行严格等高断言。[代码·confirmed]
+
+## 2026-12-16 19:50:38 +0800 — v2.10.9 发布核验
+
+- run `49788824135` 全绿、CI `107 tests passed`、flutter analyze 0 issue；Release `v2.10.9` 4 资产与 tag 指向 `321fe26` 均核验通过；不下载 APK、不装 DEB。[CI·实测]
+- 仅 Android UI 布局 + PC 版本号同步，PC 行为/协议零变化；本机 PC 2.10.7 继续运行，新 APK 可直接连接，电脑端无需重装。[代码·confirmed]
