@@ -1,6 +1,8 @@
-import 'package:flutter/widgets.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:voicing/app_theme.dart';
 import 'package:voicing/auto_scroll_text.dart';
+import 'package:voicing/menu_cell.dart';
 
 /// `AutoScrollText` 的布局/滚动回归测试（2026-11-22 新增）。
 ///
@@ -16,79 +18,84 @@ void main() {
   const double iconSize = 18;
   const double gap = 8;
 
-  // 与 main.dart 同几何的菜单行（测试不依赖 Material，降低编译开销）。
+  // 与 main.dart 同几何的菜单行：复用真实的 MenuCell 气泡外壳与主题，
+  // 行内 padding / 图标 / 间距保持与 `_buildMenuItem` 一致。
   Widget menuRow({required Widget textChild, Key? key}) {
-    return Padding(
+    return MenuCell(
       key: key,
-      padding: const EdgeInsets.all(padding),
-      child: Row(
-        children: [
-          const SizedBox(width: iconSize, height: iconSize),
-          const SizedBox(width: gap),
-          Expanded(child: textChild),
-        ],
+      onTap: () {},
+      child: Padding(
+        padding: const EdgeInsets.all(padding),
+        child: Row(
+          children: [
+            const SizedBox(width: iconSize, height: iconSize),
+            const SizedBox(width: gap),
+            Expanded(child: textChild),
+          ],
+        ),
       ),
     );
   }
 
   Widget deviceRow({required Widget textChild, Key? key}) {
-    return Padding(
+    return MenuCell(
       key: key,
-      padding: const EdgeInsets.all(padding),
-      child: Row(
-        children: [
-          Container(
-            width: 10,
-            height: 10,
-            decoration: const BoxDecoration(
-              color: Color(0xFF5CB87A),
-              shape: BoxShape.circle,
+      onTap: () {},
+      child: Padding(
+        padding: const EdgeInsets.all(padding),
+        child: Row(
+          children: [
+            Container(
+              width: 10,
+              height: 10,
+              decoration: const BoxDecoration(
+                color: Color(0xFF5CB87A),
+                shape: BoxShape.circle,
+              ),
             ),
-          ),
-          const SizedBox(width: gap),
-          Expanded(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(minHeight: iconSize),
-              child: RepaintBoundary(child: textChild),
+            const SizedBox(width: gap),
+            Expanded(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: iconSize),
+                child: RepaintBoundary(child: textChild),
+              ),
             ),
-          ),
-        ],
+            // 与 main.dart 设备行一致：右侧固定预留 18dp 对勾位。
+            const SizedBox(width: gap),
+            const SizedBox(width: iconSize, height: iconSize),
+          ],
+        ),
       ),
     );
   }
 
-  /// 与 main.dart 设备子菜单完全一致的约束链：高度无界是最关键的回归条件。
+  /// 与 main.dart 设备子菜单一致的约束链：气泡列装在限高滚动视口内，
+  /// 高度无界仍是最关键的回归条件。
   Widget menuAncestor({required Widget child}) {
-    return Directionality(
-      textDirection: TextDirection.ltr,
-      child: MediaQuery(
+    return MaterialApp(
+      theme: buildAppTheme(),
+      home: MediaQuery(
         data: const MediaQueryData(size: Size(400, 600)),
-        child: SizedBox(
-          width: 400,
-          height: 600,
-          child: Stack(
-            children: [
-              Positioned(
-                left: 16,
-                top: 100,
-                width: 320,
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    color: const Color(0xFF3D3B37),
-                    borderRadius: BorderRadius.circular(12),
-                  ),
+        child: Align(
+          alignment: Alignment.topLeft,
+          child: SizedBox(
+            width: 400,
+            height: 600,
+            child: Stack(
+              children: [
+                Positioned(
+                  left: 16,
+                  top: 100,
+                  width: 320,
                   child: ConstrainedBox(
                     constraints: const BoxConstraints(maxHeight: 360),
                     child: SingleChildScrollView(
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [child],
-                      ),
+                      child: MenuCellColumn(cells: [child]),
                     ),
                   ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),
@@ -192,7 +199,7 @@ void main() {
     // DefaultTextStyle 合并，否则端点会静默裁掉约一个字符（QA Low-1 回归）。
     await tester.pump(const Duration(seconds: 2));
     final rowRect = tester.getRect(find.byKey(const ValueKey('long-row')));
-    final viewportRight = rowRect.right - padding;
+    final viewportRight = rowRect.right - padding - gap - iconSize;
     final longTailRight = tester
         .getTopRight(
           find.text(

@@ -9,6 +9,7 @@ import 'package:mobile_scanner/mobile_scanner.dart';
 import 'app_theme.dart';
 import 'auto_scroll_text.dart';
 import 'connection_recovery_policy.dart';
+import 'menu_cell.dart';
 import 'voicing_connection_controller.dart';
 
 void main() {
@@ -592,7 +593,10 @@ class _MainPageState extends State<MainPage>
     // 2026-12-05 UI 缺陷修复：主菜单原来没有高度上限，横屏或大字体下会
     // 伸出屏幕底部被 Stack 裁掉，最后几项既看不见也点不到。这里按实际
     // 屏幕高度算上限并允许滚动，面板始终完整落在屏幕内。
-    final double menuTop = offset.dy + size.height + AppSpacing.sm;
+    // 2026-12-16：菜单选项改为独立气泡单元格；按钮下沿到第一个单元格的
+    // 间距与各单元格之间统一使用 menuCellGap（= AppSpacing.sm = 8dp），
+    // 与改造前「更多功能操作」到「刷新连接」的间距一致。
+    final double menuTop = offset.dy + size.height + menuCellGap;
     final double screenHeight = MediaQuery.of(context).size.height;
     final double menuMaxHeight =
         max(120.0, screenHeight - menuTop - AppSpacing.md);
@@ -639,95 +643,45 @@ class _MainPageState extends State<MainPage>
                             ),
                           );
                         },
-                        child: Material(
-                          color: Colors.transparent,
-                          child: Container(
-                            clipBehavior: Clip.antiAlias,
-                            decoration: BoxDecoration(
-                              color: AppColors.surfaceRaised,
-                              borderRadius: BorderRadius.circular(
-                                AppSpacing.borderRadius,
-                              ),
-                              boxShadow: const [
-                                BoxShadow(
-                                  color: AppColors.shadow,
-                                  blurRadius: 12,
-                                  offset: Offset(0, 4),
+                        // 2026-12-16：不再使用整块面板 + 行间分割线，
+                        // 每个选项由 MenuCell 渲染为独立气泡，间距统一为
+                        // menuCellGap（见 menu_cell.dart）。
+                        child: ConstrainedBox(
+                          constraints: BoxConstraints(maxHeight: menuMaxHeight),
+                          child: SingleChildScrollView(
+                            child: MenuCellColumn(
+                              cells: [
+                                _buildMenuItem(
+                                  icon: Icons.refresh,
+                                  text: '刷新连接',
+                                  onTap: () {
+                                    _refreshConnection();
+                                  },
                                 ),
+                                _buildMenuItem(
+                                  icon: Icons.undo,
+                                  text: '撤回上次输入',
+                                  onTap: () {
+                                    _recallLastText();
+                                  },
+                                ),
+                                _buildToggleMenuItem(
+                                  icon: Icons.keyboard_return,
+                                  text: '自动 Enter',
+                                  isEnabled: _controller.autoEnterEnabled,
+                                  onTap: () {
+                                    _controller.toggleAutoEnter();
+                                  },
+                                ),
+                                _buildMenuItem(
+                                  icon: Icons.qr_code_scanner,
+                                  text: '扫码连接',
+                                  onTap: _openQrScannerFromMenu,
+                                ),
+                                // 2026-11-22 多设备：设备选择放在扫码连接下方，
+                                // 点击后向左侧展开二级菜单，风格与主菜单一致。
+                                _buildDeviceSelectorMenuItem(),
                               ],
-                            ),
-                            child: ConstrainedBox(
-                              constraints:
-                                  BoxConstraints(maxHeight: menuMaxHeight),
-                              child: SingleChildScrollView(
-                                child: Column(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    _buildMenuItem(
-                                      icon: Icons.refresh,
-                                      text: '刷新连接',
-                                      onTap: () {
-                                        _refreshConnection();
-                                      },
-                                      borderRadius: const BorderRadius.only(
-                                        topLeft: Radius.circular(
-                                          AppSpacing.borderRadius,
-                                        ),
-                                        topRight: Radius.circular(
-                                          AppSpacing.borderRadius,
-                                        ),
-                                      ),
-                                    ),
-                                    const Divider(
-                                      height: 1,
-                                      color: AppColors.divider,
-                                      indent: AppSpacing.md,
-                                      endIndent: AppSpacing.md,
-                                    ),
-                                    _buildMenuItem(
-                                      icon: Icons.undo,
-                                      text: '撤回上次输入',
-                                      onTap: () {
-                                        _recallLastText();
-                                      },
-                                    ),
-                                    const Divider(
-                                      height: 1,
-                                      color: AppColors.divider,
-                                      indent: AppSpacing.md,
-                                      endIndent: AppSpacing.md,
-                                    ),
-                                    _buildToggleMenuItem(
-                                      icon: Icons.keyboard_return,
-                                      text: '自动 Enter',
-                                      isEnabled: _controller.autoEnterEnabled,
-                                      onTap: () {
-                                        _controller.toggleAutoEnter();
-                                      },
-                                    ),
-                                    const Divider(
-                                      height: 1,
-                                      color: AppColors.divider,
-                                      indent: AppSpacing.md,
-                                      endIndent: AppSpacing.md,
-                                    ),
-                                    _buildMenuItem(
-                                      icon: Icons.qr_code_scanner,
-                                      text: '扫码连接',
-                                      onTap: _openQrScannerFromMenu,
-                                    ),
-                                    const Divider(
-                                      height: 1,
-                                      color: AppColors.divider,
-                                      indent: AppSpacing.md,
-                                      endIndent: AppSpacing.md,
-                                    ),
-                                    // 2026-11-22 多设备：设备选择放在扫码连接下方，
-                                    // 点击后向左侧展开二级菜单，风格与主菜单一致。
-                                    _buildDeviceSelectorMenuItem(),
-                                  ],
-                                ),
-                              ),
                             ),
                           ),
                         ),
@@ -747,16 +701,13 @@ class _MainPageState extends State<MainPage>
 
   /// 「设备选择」主菜单项：与刷新连接/撤回上次输入等行完全同款，
   /// 只有统一小图标 + 四字文本，不显示当前设备名、也没有额外箭头，
-  /// 从而保证每一格高度与左右内边距完全一致。
+  /// 从而保证每一格高度与左右内边距完全一致；2026-12-16 起同样由
+  /// MenuCell 渲染为独立气泡单元格。
   Widget _buildDeviceSelectorMenuItem() {
     return _buildMenuItem(
       icon: Icons.devices_other,
       text: '设备选择',
       onTap: _toggleDeviceMenu,
-      borderRadius: const BorderRadius.only(
-        bottomLeft: Radius.circular(AppSpacing.borderRadius),
-        bottomRight: Radius.circular(AppSpacing.borderRadius),
-      ),
     );
   }
 
@@ -765,13 +716,15 @@ class _MainPageState extends State<MainPage>
     required Offset offset,
     required Size size,
   }) {
-    // 与主界面「已连接」和「更多功能操作」两个格子之间的间距一致，
-    // 视觉上左侧子菜单就是右侧菜单的对称邻居。
+    // 2026-12-16：左侧设备列表与右侧菜单使用同一套独立气泡单元格，
+    // 纵向间距统一为 menuCellGap（与「更多功能操作」到「刷新连接」一致）；
+    // 横向间距保持 AppSpacing.componentGap，与顶部两个单元格的间距一致，
+    // 这样左右两列恰好分别对齐内容区的左右边距（视觉上仍是对称邻居）。
     final left = max(
       offset.dx - size.width - AppSpacing.componentGap,
       AppSpacing.md,
     );
-    final top = offset.dy + size.height + AppSpacing.sm;
+    final top = offset.dy + size.height + menuCellGap;
     // 2026-12-05 UI 缺陷修复：子菜单原来固定 maxHeight 360，横屏/小屏时
     // 会伸出屏幕底部被 Stack 裁掉，列表最后几行永远看不到。这里按实际
     // 屏幕高度动态收紧上限，保证整块面板始终落在屏幕内并可完整滚动。
@@ -801,30 +754,12 @@ class _MainPageState extends State<MainPage>
               ),
             );
           },
-          child: Material(
-            color: Colors.transparent,
-            child: Container(
-              clipBehavior: Clip.antiAlias,
-              decoration: BoxDecoration(
-                color: AppColors.surfaceRaised,
-                borderRadius: BorderRadius.circular(AppSpacing.borderRadius),
-                boxShadow: const [
-                  BoxShadow(
-                    color: AppColors.shadow,
-                    blurRadius: 12,
-                    offset: Offset(0, 4),
-                  ),
-                ],
-              ),
-              child: ConstrainedBox(
-                constraints: BoxConstraints(maxHeight: panelMaxHeight),
-                child: SingleChildScrollView(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: _buildDeviceSelectionRows(),
-                  ),
-                ),
-              ),
+          // 2026-12-16：不再使用整块面板 + 分割线，每个设备（含空态）
+          // 都是 MenuCell 独立气泡，相邻气泡由 MenuCellColumn 统一分隔。
+          child: ConstrainedBox(
+            constraints: BoxConstraints(maxHeight: panelMaxHeight),
+            child: SingleChildScrollView(
+              child: MenuCellColumn(cells: _buildDeviceSelectionRows()),
             ),
           ),
         ),
@@ -835,139 +770,108 @@ class _MainPageState extends State<MainPage>
   List<Widget> _buildDeviceSelectionRows() {
     final devices = _controller.pairedDevices;
     if (devices.isEmpty) {
+      // 空态也使用与菜单项/设备行同款的气泡单元格，避免整块面板回潮。
       return [
-        Padding(
-          padding: const EdgeInsets.all(AppSpacing.componentPadding),
-          child: Row(
-            children: [
-              const Icon(
-                Icons.devices_other,
-                color: AppColors.textHint,
-                size: 18,
-              ),
-              const SizedBox(width: AppSpacing.sm),
-              Expanded(
-                // 空态文字与设备名、菜单项共用同一套垂直微调（上移 1px），
-                // 保证三种「框内文字」在同一列里基线完全一致。
-                child: Transform.translate(
-                  offset: const Offset(0, _textVerticalOffset),
-                  child: Text(
-                    '暂无已配对设备，请先扫码连接',
-                    // 用 label 的字号/行高（只换颜色与字重）保证空态行与
-                    // 右侧菜单项高度一致，不出现半像素级参差。
-                    style: AppTextStyles.label.copyWith(
-                      color: AppColors.textHint,
-                      fontWeight: FontWeight.w400,
+        MenuCell(
+          child: Padding(
+            padding: const EdgeInsets.all(AppSpacing.componentPadding),
+            child: Row(
+              children: [
+                const Icon(
+                  Icons.devices_other,
+                  color: AppColors.textHint,
+                  size: 18,
+                ),
+                const SizedBox(width: AppSpacing.sm),
+                Expanded(
+                  // 空态文字与设备名、菜单项共用同一套垂直微调（上移 1px），
+                  // 保证三种「框内文字」在同一列里基线完全一致。
+                  child: Transform.translate(
+                    offset: const Offset(0, _textVerticalOffset),
+                    child: Text(
+                      '暂无已配对设备，请先扫码连接',
+                      // 用 label 的字号/行高（只换颜色与字重）保证空态行与
+                      // 右侧菜单项高度一致，不出现半像素级参差。
+                      style: AppTextStyles.label.copyWith(
+                        color: AppColors.textHint,
+                        fontWeight: FontWeight.w400,
+                      ),
                     ),
                   ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ];
     }
 
-    final rows = <Widget>[];
-    for (var index = 0; index < devices.length; index++) {
-      if (index > 0) {
-        rows.add(
-          const Divider(
-            height: 1,
-            color: AppColors.divider,
-            indent: AppSpacing.md,
-            endIndent: AppSpacing.md,
-          ),
-        );
-      }
-      rows.add(
-        _buildDeviceSelectionRow(
-          devices[index],
-          isFirst: index == 0,
-          isLast: index == devices.length - 1,
-        ),
-      );
-    }
-    return rows;
+    // 2026-12-16：每个设备一个独立气泡单元格，不再用分割线连成整块面板；
+    // 相邻单元格间距由 MenuCellColumn 统一插入（menuCellGap）。
+    return [
+      for (final device in devices) _buildDeviceSelectionRow(device),
+    ];
   }
 
-  Widget _buildDeviceSelectionRow(
-    PairedDeviceState device, {
-    required bool isFirst,
-    required bool isLast,
-  }) {
+  Widget _buildDeviceSelectionRow(PairedDeviceState device) {
     final statusColor = _deviceStatusColor(device);
     // 当前发送目标用「常驻高亮 + 右侧绿色对勾」表示：高亮色与右侧菜单
     // 点击时的 highlightColor 完全一致，对勾位置/尺寸/颜色与开启态
     // 「自动 Enter」行尾的绿色对勾一致，因此两套菜单的视觉语言保持一致。
-    final highlightColor =
-        device.isActive ? AppColors.selectedTint : Colors.transparent;
-    // 面板本身是圆角容器；高亮块必须跟着同样的圆角并裁剪，否则首/尾行的
-    // 高亮会盖住面板圆角、露出方形边。
-    final rowBorderRadius = BorderRadius.only(
-      topLeft: Radius.circular(isFirst ? AppSpacing.borderRadius : 0),
-      topRight: Radius.circular(isFirst ? AppSpacing.borderRadius : 0),
-      bottomLeft: Radius.circular(isLast ? AppSpacing.borderRadius : 0),
-      bottomRight: Radius.circular(isLast ? AppSpacing.borderRadius : 0),
-    );
-    return Material(
-      color: highlightColor,
-      shape: RoundedRectangleBorder(borderRadius: rowBorderRadius),
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: () => _handleDeviceSelected(device.deviceKey),
-        onLongPress: () => _confirmRemoveDevice(device),
-        splashColor: AppColors.pressSplash,
-        // 选中行已经有常驻高亮底色，按压时不再叠加同一层 highlight，
-        // 保证「选中行按压」与「普通行按压」的视觉亮度一致。
-        highlightColor:
-            device.isActive ? Colors.transparent : AppColors.pressHighlight,
-        customBorder: RoundedRectangleBorder(borderRadius: rowBorderRadius),
-        child: Padding(
-          padding: const EdgeInsets.all(AppSpacing.componentPadding),
-          child: Row(
-            children: [
-              _buildStatusDot(statusColor),
-              const SizedBox(width: AppSpacing.sm),
-              Expanded(
-                // 顶部「已连接」格的文字有 +2px 光学位移，这里复刻同一偏移，
-                // 保证「灯→文字」视觉间距与顶部格完全一致；minHeight 18 用于
-                // 兼容个别字体行高小于菜单图标的场景，实际等高主要来自设备行
-                // 与菜单行都使用 AppTextStyles.label 的同一套文本行高。
-                child: Transform.translate(
-                  offset: const Offset(
-                    _statusTextHorizontalOffset,
-                    _textVerticalOffset,
-                  ),
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(minHeight: 18),
-                    child: RepaintBoundary(
-                      child: AutoScrollText(
-                        key: ValueKey(device.deviceKey),
-                        text: device.displayName,
-                        style: AppTextStyles.label,
-                      ),
+    // 2026-12-16：行本身改为独立气泡单元格，选中高亮改为气泡叠加层
+    // （overlayColor），底色仍是 surfaceRaised，合成后的视觉效果与旧面板一致。
+    return MenuCell(
+      onTap: () => _handleDeviceSelected(device.deviceKey),
+      onLongPress: () => _confirmRemoveDevice(device),
+      overlayColor: device.isActive ? AppColors.selectedTint : null,
+      // 选中行已经有常驻高亮底色，按压时不再叠加同一层 highlight，
+      // 保证「选中行按压」与「普通行按压」的视觉亮度一致。
+      highlightColor:
+          device.isActive ? Colors.transparent : AppColors.pressHighlight,
+      child: Padding(
+        padding: const EdgeInsets.all(AppSpacing.componentPadding),
+        child: Row(
+          children: [
+            _buildStatusDot(statusColor),
+            const SizedBox(width: AppSpacing.sm),
+            Expanded(
+              // 顶部「已连接」格的文字有 +2px 光学位移，这里复刻同一偏移，
+              // 保证「灯→文字」视觉间距与顶部格完全一致；minHeight 18 用于
+              // 兼容个别字体行高小于菜单图标的场景，实际等高主要来自设备行
+              // 与菜单行都使用 AppTextStyles.label 的同一套文本行高。
+              child: Transform.translate(
+                offset: const Offset(
+                  _statusTextHorizontalOffset,
+                  _textVerticalOffset,
+                ),
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(minHeight: 18),
+                  child: RepaintBoundary(
+                    child: AutoScrollText(
+                      key: ValueKey(device.deviceKey),
+                      text: device.displayName,
+                      style: AppTextStyles.label,
                     ),
                   ),
                 ),
               ),
-              const SizedBox(width: AppSpacing.sm),
-              // 右侧固定预留 18x18 对勾位（与「自动 Enter」行尾图标同尺寸）：
-              // 选中设备显示绿色对勾，未选中留空；所有设备行文本可用宽度
-              // 始终相同，切换选中时不会出现文字横向抖动。
-              SizedBox(
-                width: 18,
-                height: 18,
-                child: device.isActive
-                    ? const Icon(
-                        Icons.check,
-                        color: AppColors.success,
-                        size: 18,
-                      )
-                    : null,
-              ),
-            ],
-          ),
+            ),
+            const SizedBox(width: AppSpacing.sm),
+            // 右侧固定预留 18x18 对勾位（与「自动 Enter」行尾图标同尺寸）：
+            // 选中设备显示绿色对勾，未选中留空；所有设备行文本可用宽度
+            // 始终相同，切换选中时不会出现文字横向抖动。
+            SizedBox(
+              width: 18,
+              height: 18,
+              child: device.isActive
+                  ? const Icon(
+                      Icons.check,
+                      color: AppColors.success,
+                      size: 18,
+                    )
+                  : null,
+            ),
+          ],
         ),
       ),
     );
@@ -1051,39 +955,30 @@ class _MainPageState extends State<MainPage>
     required IconData icon,
     required String text,
     required VoidCallback onTap,
-    BorderRadius? borderRadius,
   }) {
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        onTap: onTap,
-        splashColor: AppColors.pressSplash,
-        highlightColor: AppColors.pressHighlight,
-        customBorder: borderRadius != null
-            ? RoundedRectangleBorder(borderRadius: borderRadius)
-            : null,
-        child: Padding(
-          padding: const EdgeInsets.all(AppSpacing.componentPadding),
-          child: Row(
-            children: [
-              Icon(icon, color: AppColors.textPrimary, size: 18),
-              const SizedBox(width: AppSpacing.sm),
-              Expanded(
-                // 与顶部状态文字、设备名共用同一套垂直微调：框内文字上移 1px。
-                child: Transform.translate(
-                  offset: const Offset(0, _textVerticalOffset),
-                  child: Text(
-                    text,
-                    style: AppTextStyles.label,
-                    // 2026-12-05 UI 缺陷修复：320dp 窄屏上「撤回上次输入」
-                    // 会折行把该行撑高、与其它菜单项不等高；统一单行省略。
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
+    return MenuCell(
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.all(AppSpacing.componentPadding),
+        child: Row(
+          children: [
+            Icon(icon, color: AppColors.textPrimary, size: 18),
+            const SizedBox(width: AppSpacing.sm),
+            Expanded(
+              // 与顶部状态文字、设备名共用同一套垂直微调：框内文字上移 1px。
+              child: Transform.translate(
+                offset: const Offset(0, _textVerticalOffset),
+                child: Text(
+                  text,
+                  style: AppTextStyles.label,
+                  // 2026-12-05 UI 缺陷修复：320dp 窄屏上「撤回上次输入」
+                  // 会折行把该行撑高、与其它菜单项不等高；统一单行省略。
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                 ),
               ),
-            ],
-          ),
+            ),
+          ],
         ),
       ),
     );
@@ -1095,36 +990,31 @@ class _MainPageState extends State<MainPage>
     required bool isEnabled,
     required VoidCallback onTap,
   }) {
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        onTap: onTap,
-        splashColor: AppColors.pressSplash,
-        highlightColor: AppColors.pressHighlight,
-        child: Padding(
-          padding: const EdgeInsets.all(AppSpacing.componentPadding),
-          child: Row(
-            children: [
-              Icon(icon, color: AppColors.textPrimary, size: 18),
-              const SizedBox(width: AppSpacing.sm),
-              Expanded(
-                // 与顶部状态文字、设备名共用同一套垂直微调：框内文字上移 1px。
-                child: Transform.translate(
-                  offset: const Offset(0, _textVerticalOffset),
-                  child: Text(
-                    text,
-                    style: AppTextStyles.label,
-                    // 2026-12-05 UI 缺陷修复：320dp 窄屏上「撤回上次输入」
-                    // 会折行把该行撑高、与其它菜单项不等高；统一单行省略。
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
+    return MenuCell(
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.all(AppSpacing.componentPadding),
+        child: Row(
+          children: [
+            Icon(icon, color: AppColors.textPrimary, size: 18),
+            const SizedBox(width: AppSpacing.sm),
+            Expanded(
+              // 与顶部状态文字、设备名共用同一套垂直微调：框内文字上移 1px。
+              child: Transform.translate(
+                offset: const Offset(0, _textVerticalOffset),
+                child: Text(
+                  text,
+                  style: AppTextStyles.label,
+                  // 2026-12-05 UI 缺陷修复：320dp 窄屏上「撤回上次输入」
+                  // 会折行把该行撑高、与其它菜单项不等高；统一单行省略。
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                 ),
               ),
-              const SizedBox(width: AppSpacing.sm),
-              _buildToggleIcon(isEnabled),
-            ],
-          ),
+            ),
+            const SizedBox(width: AppSpacing.sm),
+            _buildToggleIcon(isEnabled),
+          ],
         ),
       ),
     );

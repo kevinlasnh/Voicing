@@ -4,7 +4,7 @@
 系统检查当前仓库的结构、入口、依赖、运行方式和主要功能，向用户说明这个项目是在做什么。
 
 ## 当前阶段
-阶段 50（complete）
+阶段 51（in_progress）
 
 ## 各阶段
 
@@ -738,3 +738,33 @@
 **待办**：commit/push → 触发 release → 核验 run/资产 → 回填结果。
 
 **发布结果（2026-12-16 18:15）**：提交 `ebdaf7d`（代码/文档）+ `4284f53`（PWF）直连 push `f321517..4284f53`；Action run `49771772852` 全绿（Prepare / Android APK / Linux / Publish success，Windows skipped），CI 显示 103 tests passed、flutter analyze 0 issue；自动创建 tag `v2.10.8` 指向 `4284f53`，Release 发布：`voicing.apk` 32,419,494B（`d961b93b…`）、`voicing-linux-amd64.deb` 75,808,306B（`53d96638…`）、`voicing-linux-x86_64` 76,820,192B（`5e5c6e57…`）、`SHA256SUMS.txt` 255B（`4f2116b6…`），资产齐全且 Release 正文含 2.10.8 英文块。按规则未下载 APK、未安装 DEB；本机 PC 仍为 2.10.7 且进程存活，无需重装。
+
+## 阶段 51：更多功能菜单与设备列表改为独立气泡单元格（v2.10.9，2026-12-16 19:43）
+
+**状态**：进行中（代码/文档/验证已完成，待推送与 Release 验收）。
+
+**用户要求**：更多功能操作下拉菜单从「整块面板 + 行间横线」改为 5 个独立气泡单元格（刷新连接/撤回上次输入/自动 Enter/扫码连接/设备选择）；设备选择左侧二级菜单同样每台设备一个独立单元格；所有单元格间距与「更多功能操作」到「刷新连接」的既有间距一致（8dp），两侧风格统一。
+
+**实现**：
+- 新增 `lib/menu_cell.dart`：`menuCellGap = AppSpacing.sm`（8dp，等于改造前「更多功能操作」按钮下沿到「刷新连接」的间距）；`MenuCell` 统一气泡外壳（surfaceRaised、12dp 圆角、InkWell 水波纹、长按、选中叠加色；不再单独加阴影，避免滚动视口硬裁且遮罩下阴影几乎不可见）；`MenuCellColumn` 负责相邻 8dp 间距，并用不透明 `GestureDetector` 吸收气泡间隙/空态点击，防止穿透 backdrop 误关菜单。
+- `lib/main.dart`：主菜单去掉整块面板 + 4 条 Divider + 首尾圆角特判，5 项全部包进 `MenuCellColumn`；设备子菜单同理，每台设备一个 `MenuCell`，空态也用一个气泡；`menuTop`/子菜单 `top` 改用 `menuCellGap`；左右两列横向间距保持 `AppSpacing.componentGap`（12dp，与顶部两格一致，两列分别对齐内容区左右边距 16dp）；选中设备高亮改为气泡叠加层（`overlayColor: selectedTint`，底色仍 surfaceRaised），长按删除、滚动、动画、backdrop 分级关闭均保持。
+- 测试：新增 `test/menu_cell_test.dart` 4 项（8dp 间距与首尾无额外留空/气泡撑满宽度/无 Divider；surfaceRaised+12dp 圆角+点击长按；选中 overlayColor；间隙与空态气泡吸收点击、气泡点击生效、列外仍触发 backdrop）；`test/auto_scroll_text_test.dart` 夹具改为真实 `MenuCell` + `MenuCellColumn` + `buildAppTheme`（去掉旧面板色/装饰，补齐设备行 18dp 对勾槽位）。
+- 文档：版本 2.10.9+25 / APP_VERSION 2.10.9；CHANGELOG [2.10.9] 双语块；根 README 与 Android README 中英文同步独立气泡/8dp 间距描述、badge、tag 示例与 lib 目录树；本地 AGENTS/CLAUDE 版本同步（忽略文件，不提交）。
+
+**独立审计（layout-auditor）复核**：
+- 确认用户所指「刷新连接↔更多功能操作」间距 = 8dp（旧 `main.dart:595` 的 `menuTop = 按钮 bottom + AppSpacing.sm`）；横向两列保持 12dp（改 8dp 会让左列左移成 20dp，破坏 16dp 边距对称）。
+- 指出「气泡间隙点击穿透 backdrop」风险并建议加吸收层；已按建议在 `MenuCellColumn` 加不透明 GestureDetector 并补测试。
+- 建议去掉单气泡阴影（滚动视口硬裁、遮罩下不可见）；已采纳。
+- 建议更新 auto_scroll 测试夹具；已采纳。行高保持现状（约 49.45dp，与 header 48dp 差 1.45dp），不强行改 48dp。
+- 其余确认：空态/长按/选中高亮/滚动/动画/backdrop/协议/PC 行为均无回归。
+
+**验证**：
+- `dart format` 4 文件（0 改动）；`flutter analyze` 0 issue。
+- `flutter test --no-pub test/menu_cell_test.dart` 4 项全绿 4.14s；`test/auto_scroll_text_test.dart` 2 项全绿 4.26s；全量 `flutter test --no-pub` 107 项全绿 6.97s。
+- 临时真实 `MainPage` 探针（360×780，注入 3 台设备）：更多按钮 186..344×16..64；右侧 5 气泡 186..344，top 72..349（49dp 高、间距 8dp，首气泡 top=按钮 bottom+8）；左侧 3 设备气泡 16..174，top 72/129/186（49dp 高、间距 8dp，与右侧等高对齐，左右列横向间距 12dp）；点间隙与空态不关菜单、点 backdrop 先收子菜单再收主菜单；无 Divider；预览图见 `~/Downloads/agent-tmp/voicing-v2.10.9-preview/`（`menu-right-only.png`、`menu-with-devices.png`、`menu-empty-devices.png`）。探针测试文件已删除，不提交。
+- PC 仅改 APP_VERSION：`py_compile` OK；`.venv` 143 tests / 1.247s OK；release.yml YAML OK；CHANGELOG 2.10.9 提取模拟 OK；`git diff --check` 干净。
+- 拓扑审计 ERROR 0 / WARN 2（根文档白名单 + 忽略构建目录空目录，均为既有基线；跟踪 109 文件）；临时探针/预览测试已删，预览图位于 `~/Downloads/agent-tmp/` 不入库。
+
+**兼容性结论**：仅 Android UI 布局改动，协议与 PC 行为未变（PC 仅同步 `APP_VERSION`）；新 APK 可直接连接当前 2.10.7 PC，电脑端无需重装。
+
+**待办**：commit/push → 触发 release → 核验 run/资产 → 回填结果。

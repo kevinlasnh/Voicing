@@ -792,3 +792,11 @@
 - 独立只读审计（scope-auditor）与主智能体结论一致：改动范围仅 `_buildToggleIcon` 关闭态；设备选择对勾（`Icons.check`+success）、扫码关闭按钮（cameraForeground）、删除按钮（error）等不误改；helper+对比度测试足以锁住本轮真实映射，无需新增 widget/plugin 测试。[审查·confirmed]
 - 发布核验：run `49771772852` 全绿、CI `103 tests passed`、Release `v2.10.8` 4 资产与 tag 指向均正确（详见 progress.md）；Release 正文按 workflow awk 仅含英文段，与历史一致。[CI·实测]
 - 文档一致性：`README*.md`/`android/README*.md` 中「与自动 Enter 同款绿色对勾」已限定为「开启态」；CHANGELOG 说明为桌面端行为未变（仅版本号同步），避免把 `APP_VERSION` 改动误写成「代码零改动」。[代码·confirmed]
+
+## 2026-12-16 19:43:51 +0800 — v2.10.9 独立气泡菜单设计与验证
+
+- 「刷新连接↔更多功能操作」的既有间距是 8dp（`menuTop = 按钮 bottom + AppSpacing.sm`），不是顶部两格横向 12dp；用户要求的所有单元格间距即 8dp。横向两列保持 12dp 才能同时对齐内容区左右 16dp 边距（改 8dp 会使左列左移成 20dp）。[代码·confirmed]
+- 间隙点击是独立气泡改造的新风险：原面板行间只有 1dp 分割线，改 8dp 后 5 项产生 4×8dp 死区，点间隙会穿透 backdrop 关菜单；在 `MenuCellColumn` 外层加 `GestureDetector(behavior: opaque, onTap: (){})` 吸收，子级 InkWell 优先，列外仍触发 backdrop；已用组件测试 + 真实 MainPage 探针验证。[审查+实测·confirmed]
+- 单气泡阴影在 `SingleChildScrollView` 下会被视口硬裁、遮罩下几乎不可见，去掉后视觉干净且无裁切；层次由 surfaceRaised + 圆角 + 8dp 间距表达。[预览·confirmed]
+- 真实 MainPage 360×780 实测：右侧 5 气泡 186..344（高 49、间距 8，首气泡 top=按钮 bottom+8）；左侧 3 设备气泡 16..174（高 49、间距 8，与右侧逐行对齐，横向间距 12）；空态气泡沿用旧文案与折行高度（约 91dp，旧面板同样折行，属既有行为）；点间隙不关菜单、点 backdrop 先收子菜单再收主菜单。[实测·confirmed]
+- `auto_scroll_text_test.dart` 旧夹具仍用已删除的整块面板/旧底色；已改为真实 `MenuCell`/`MenuCellColumn` + 主题，设备行补 18dp 对勾位，保持设备行与菜单行严格等高断言。[代码·confirmed]

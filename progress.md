@@ -1697,3 +1697,13 @@
 - Action：`gh workflow run release.yml --ref main` → run `49771772852`（head `4284f53`），全绿（Prepare / Build Android APK / Build Linux / Publish success；Windows skipped）。CI 日志 `103 tests passed`、`flutter analyze` 0 issue。
 - Release `v2.10.8`：tag 指向 `4284f53`；资产 4 项齐全：`voicing.apk` 32,419,494B sha256 `d961b93b73034d6f…`、`voicing-linux-amd64.deb` 75,808,306B `53d96638…`、`voicing-linux-x86_64` 76,820,192B `5e5c6e57…`、`SHA256SUMS.txt` 255B `4f2116b6…`；Release 正文含 `[2.10.8]` 英文块。
 - 收口：按红线未下载 APK、未安装 DEB；`dpkg-query` 确认本机 PC 仍为 2.10.7 且 `/opt/voicing/voicing` 进程存活（2825/3827），电脑端无需重装；手机端由用户自行下载新 APK。
+
+## 2026-12-16 19:43:51 +0800 — v2.10.9 独立气泡单元格改造
+
+- 用户要求：更多功能操作下拉菜单由整块面板+分割线改为 5 个独立气泡单元格；设备选择左侧每台设备一个独立气泡；所有间距与「更多功能操作」→「刷新连接」一致（8dp），两侧风格统一；完成后发新版 Release。
+- 实现：新增 `lib/menu_cell.dart`（`menuCellGap=8dp`、`MenuCell`、`MenuCellColumn` 间隙/点击吸收）；`lib/main.dart` 两套菜单改用气泡列、去面板/Divider/首尾圆角特判，空态也成气泡，左右列横向间距保持 12dp；选中高亮用 `overlayColor` 叠 `selectedTint`；去单气泡阴影。
+- 测试：新增 `test/menu_cell_test.dart` 4 项；`test/auto_scroll_text_test.dart` 改用真实 `MenuCell`/`MenuCellColumn` 夹具；全量 107 项全绿 6.97s；analyze 0 issue。
+- 真实 `MainPage` 探针（临时，已删）：360×780 + 3 设备验证右侧 5 气泡/左侧 3 气泡坐标、8dp 间距、49dp 等高、无 Divider、间隙吸收、backdrop 分级关闭；预览图保存在 `~/Downloads/agent-tmp/voicing-v2.10.9-preview/`。
+- 独立审计 layout-auditor 确认 8dp 纵向/12dp 横向判断，并指出间隙点击穿透风险与阴影裁剪问题，均已修复。
+- 文档：版本 2.10.9+25 / APP_VERSION 2.10.9；CHANGELOG [2.10.9] 双语块；4 份 README 同步气泡/间距描述、badge、tag、目录树；本地 AGENTS/CLAUDE 同步。
+- 待办：commit/push → 触发 release → 核验资产 → 回填。

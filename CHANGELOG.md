@@ -15,6 +15,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [2.10.9] - 2026-12-16
+
+### Changed
+
+- Android: the "More actions" dropdown is no longer one continuous panel with divider lines. Every option — Refresh connection, Undo last input, Auto Enter, Scan to connect and Device selection — is now its own rounded bubble cell, separated by the same 8 dp gap used between the "More actions" button and the first option. The Device selection submenu uses the exact same bubble style and spacing on the left, with one independent cell per paired PC (the empty state is a bubble too); tap, long-press, selected highlight, scrolling and menu animations behave as before, and taps falling in the gaps between bubbles are absorbed instead of closing the menu
+
+### Notes
+
+- Android UI layout only: no protocol, pairing, Auto Enter behaviour or desktop behaviour change; the desktop version number is synced in the repository only, so the PC app does not need to be reinstalled
+
+---
+
+### 变更
+
+- 手机端：「更多功能操作」下拉菜单不再是一整块带分割线的面板。刷新连接、撤回上次输入、自动 Enter、扫码连接、设备选择每个选项都是独立圆角气泡单元格，彼此间距与「更多功能操作」按钮到第一个选项的既有间距一致（8dp）；左侧设备选择二级菜单也使用完全相同的气泡样式与间距，每台已配对设备一个独立单元格（空态也是一个气泡）。点击、长按、选中高亮、滚动与菜单动画行为保持不变，点在气泡间隙会被吸收而不会误触关闭菜单
+
+### 说明
+
+- 仅手机端 UI 布局改动：协议、配对逻辑、Auto Enter 行为与桌面端功能均未变化；仓库内同步升级桌面端版本号只是遵循双处版本一致规则，电脑端不需要重新安装即可继续配合新 APK 使用
+
+---
+
 ## [2.10.8] - 2026-12-16
 
 ### Fixed
