@@ -1689,3 +1689,11 @@
 - 文档：版本 2.10.8+24 / APP_VERSION 2.10.8；CHANGELOG [2.10.8] 双语块；中英文根 README 与 Android README 同步图标颜色说明、badge 与 tag 示例；本地 AGENTS/CLAUDE 同步版本（忽略不提交）。
 - 验证：`flutter analyze` 0 issue；`flutter test --no-pub test/theme_contrast_test.dart` 36 项全绿（2.75s）；全量 `flutter test --no-pub` 103 项全绿（5.75s）；PC `py_compile` OK、`.venv` 143 tests 1.016s OK；release.yml YAML 解析 OK；CHANGELOG 2.10.8 提取模拟 OK；`git diff --check` 干净；拓扑审计 ERROR 0（WARN 为既有基线）。
 - 待办：commit/push → `gh workflow run release.yml --ref main` → 核验 run 与 Release 资产 → 回填。
+
+## 2026-12-16 18:15:45 +0800 — v2.10.8 发版与资产核验
+
+- 独立只读审计（scope-auditor）复核：确认仅应改 `_buildToggleIcon` 关闭态颜色、设备选择对勾/扫码关闭按钮等不得误改；确认 helper+主题对比度测试是本轮最轻锁定方案；确认协议/PC 行为零影响、新 APK 可直连 2.10.7 PC；提示「与自动 Enter 同色」文档措辞需限定为开启态、CHANGELOG 应写「桌面端行为未变（仅版本号同步）」，均已采纳修正。
+- commit：`ebdaf7d fix(android): restore red cross on disabled Auto Enter toggle (v2.10.8)`；`4284f53 docs(pwf): record ...`；直连 push `f321517..4284f53`（未用代理）。
+- Action：`gh workflow run release.yml --ref main` → run `49771772852`（head `4284f53`），全绿（Prepare / Build Android APK / Build Linux / Publish success；Windows skipped）。CI 日志 `103 tests passed`、`flutter analyze` 0 issue。
+- Release `v2.10.8`：tag 指向 `4284f53`；资产 4 项齐全：`voicing.apk` 32,419,494B sha256 `d961b93b73034d6f…`、`voicing-linux-amd64.deb` 75,808,306B `53d96638…`、`voicing-linux-x86_64` 76,820,192B `5e5c6e57…`、`SHA256SUMS.txt` 255B `4f2116b6…`；Release 正文含 `[2.10.8]` 英文块。
+- 收口：按红线未下载 APK、未安装 DEB；`dpkg-query` 确认本机 PC 仍为 2.10.7 且 `/opt/voicing/voicing` 进程存活（2825/3827），电脑端无需重装；手机端由用户自行下载新 APK。

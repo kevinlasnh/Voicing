@@ -4,7 +4,7 @@
 系统检查当前仓库的结构、入口、依赖、运行方式和主要功能，向用户说明这个项目是在做什么。
 
 ## 当前阶段
-阶段 50（in_progress）
+阶段 50（complete）
 
 ## 各阶段
 
@@ -717,7 +717,7 @@
 
 ## 阶段 50：自动 Enter 关闭态叉号恢复红色（v2.10.8，2026-12-16 18:09）
 
-**状态**：进行中（代码/文档/验证已完成，待推送与 Release 验收）。
+**状态**：完成并已发布（v2.10.8）。
 
 **用户要求**：自动 Enter 菜单项行尾的叉号现在是黑白色，应改为红色；勾勾已是绿色无需改动；修完发布新 Release，用户在手机装新 APK；确认电脑端是否无需重装。
 
@@ -736,3 +736,5 @@
 **兼容性结论**：协议与 PC 行为未变（PC 仅按双处版本一致规则同步 `APP_VERSION`），新 APK 可直接连接仍在运行的 2.10.7 PC；电脑端无需重装。
 
 **待办**：commit/push → 触发 release → 核验 run/资产 → 回填结果。
+
+**发布结果（2026-12-16 18:15）**：提交 `ebdaf7d`（代码/文档）+ `4284f53`（PWF）直连 push `f321517..4284f53`；Action run `49771772852` 全绿（Prepare / Android APK / Linux / Publish success，Windows skipped），CI 显示 103 tests passed、flutter analyze 0 issue；自动创建 tag `v2.10.8` 指向 `4284f53`，Release 发布：`voicing.apk` 32,419,494B（`d961b93b…`）、`voicing-linux-amd64.deb` 75,808,306B（`53d96638…`）、`voicing-linux-x86_64` 76,820,192B（`5e5c6e57…`）、`SHA256SUMS.txt` 255B（`4f2116b6…`），资产齐全且 Release 正文含 2.10.8 英文块。按规则未下载 APK、未安装 DEB；本机 PC 仍为 2.10.7 且进程存活，无需重装。

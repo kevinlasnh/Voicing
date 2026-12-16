@@ -786,3 +786,9 @@
 - 修复：颜色映射收敛到 `AppColors.autoEnterToggleIcon(bool)`（开启=success、关闭=error `#FF7060`，保留单一信号红 token，不新增第二套红）；`_buildToggleIcon` 调用它，并由 `theme_contrast_test.dart` 锁定映射与菜单浮层对比度（红叉 4.67:1、绿勾 5.18:1，均 ≥3:1）。[代码·实测]
 - 兼容性：本轮仅 Android 配色（`pubspec` 2.10.8+24、`APP_VERSION` 2.10.8 同步），协议与 PC 行为零改动，新 APK 可直接连接 2.10.7 桌面端；电脑端无需重装。[代码·confirmed]
 - 发布注意：`release.yml` 用 awk 在 `## [vX.Y.Z]` 后打印到第一个 `---` 为止作为 Release 正文，因此 CHANGELOG 新块英文段在第一个 `---` 前、中文段在后。[workflow·confirmed]
+
+## 2026-12-16 18:15:45 +0800 — v2.10.8 发布核验与独立审计结论
+
+- 独立只读审计（scope-auditor）与主智能体结论一致：改动范围仅 `_buildToggleIcon` 关闭态；设备选择对勾（`Icons.check`+success）、扫码关闭按钮（cameraForeground）、删除按钮（error）等不误改；helper+对比度测试足以锁住本轮真实映射，无需新增 widget/plugin 测试。[审查·confirmed]
+- 发布核验：run `49771772852` 全绿、CI `103 tests passed`、Release `v2.10.8` 4 资产与 tag 指向均正确（详见 progress.md）；Release 正文按 workflow awk 仅含英文段，与历史一致。[CI·实测]
+- 文档一致性：`README*.md`/`android/README*.md` 中「与自动 Enter 同款绿色对勾」已限定为「开启态」；CHANGELOG 说明为桌面端行为未变（仅版本号同步），避免把 `APP_VERSION` 改动误写成「代码零改动」。[代码·confirmed]
