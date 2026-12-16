@@ -1680,3 +1680,12 @@
 - 验证：`pc/` 单测 77 项 0.32s，其中 9 个 Error 是环境缺 `websockets` / `qrcode` 依赖（既存环境问题，非本轮文档改动）；仓库审计 ERROR 0。
 - 审计 WARN：根 `CHANGELOG.md`/`CONTRIBUTING.md`/`README.zh-CN.md` 属标准文档（预期）；103 个空目录全在忽略的 Android `.gradle/`/`build/` 构建产物内，不清理。
 - 本次无代码行为变化；commit + push PWF。
+
+## 2026-12-16 18:09:03 +0800 — v2.10.8 自动 Enter 关闭态叉号恢复红色
+
+- 用户反馈：自动 Enter 菜单项行尾叉号仍为黑白色，应为红色；绿色对勾正常无需改动；修复后发新 Release，用户在手机安装新 APK，并询问电脑端是否不用重装。
+- 代码：`android/voice_coding/lib/app_theme.dart` 新增 `AppColors.autoEnterToggleIcon(bool)`（true→`success`，false→`error`）；`lib/main.dart` 的 `_buildToggleIcon` 改用该映射，关闭态由 `textSecondary` 灰白改回信号红 `#FF7060`，开启态绿色对勾与图标尺寸/布局/动画不变。
+- 测试：`test/theme_contrast_test.dart` 新增「自动 Enter 开关行尾图标配色」3 项断言（颜色映射 + 菜单浮层对比度 ≥3:1）。
+- 文档：版本 2.10.8+24 / APP_VERSION 2.10.8；CHANGELOG [2.10.8] 双语块；中英文根 README 与 Android README 同步图标颜色说明、badge 与 tag 示例；本地 AGENTS/CLAUDE 同步版本（忽略不提交）。
+- 验证：`flutter analyze` 0 issue；`flutter test --no-pub test/theme_contrast_test.dart` 36 项全绿（2.75s）；全量 `flutter test --no-pub` 103 项全绿（5.75s）；PC `py_compile` OK、`.venv` 143 tests 1.016s OK；release.yml YAML 解析 OK；CHANGELOG 2.10.8 提取模拟 OK；`git diff --check` 干净；拓扑审计 ERROR 0（WARN 为既有基线）。
+- 待办：commit/push → `gh workflow run release.yml --ref main` → 核验 run 与 Release 资产 → 回填。

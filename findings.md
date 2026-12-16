@@ -779,3 +779,10 @@
 - 分类轴：按「桌面端 `pc/` + 移动端 `android/voice_coding/` + 共享协议 `protocol/` + CI 发版 `.github/workflows/`」；版本双处一致规则保持不变。
 - Agent md 本地化是仓库既有设计：`.gitignore` 第 107-108 行显式忽略 `AGENTS.md`/`CLAUDE.md`，因此拓扑文档只在本地生效；若要让远端也可见，需用户确认后改忽略策略。
 - 审计空目录噪音来自忽略的 Android 构建目录；不影响源码仓库拓扑判定，未清理。
+
+## 2026-12-16 18:09:03 +0800 — v2.10.8 自动 Enter 叉号配色回归
+
+- 根因：v2.10.5 黑白化时 `_buildToggleIcon` 的关闭态颜色由历史 `AppColors.error` 改为 `AppColors.textSecondary`（灰白），v2.10.6 只恢复了开启态 `success` 绿色，未恢复关闭态红色。[代码·confirmed]
+- 修复：颜色映射收敛到 `AppColors.autoEnterToggleIcon(bool)`（开启=success、关闭=error `#FF7060`，保留单一信号红 token，不新增第二套红）；`_buildToggleIcon` 调用它，并由 `theme_contrast_test.dart` 锁定映射与菜单浮层对比度（红叉 4.67:1、绿勾 5.18:1，均 ≥3:1）。[代码·实测]
+- 兼容性：本轮仅 Android 配色（`pubspec` 2.10.8+24、`APP_VERSION` 2.10.8 同步），协议与 PC 行为零改动，新 APK 可直接连接 2.10.7 桌面端；电脑端无需重装。[代码·confirmed]
+- 发布注意：`release.yml` 用 awk 在 `## [vX.Y.Z]` 后打印到第一个 `---` 为止作为 Release 正文，因此 CHANGELOG 新块英文段在第一个 `---` 前、中文段在后。[workflow·confirmed]

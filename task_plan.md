@@ -4,7 +4,7 @@
 系统检查当前仓库的结构、入口、依赖、运行方式和主要功能，向用户说明这个项目是在做什么。
 
 ## 当前阶段
-阶段 49（complete）
+阶段 50（in_progress）
 
 ## 各阶段
 
@@ -714,3 +714,25 @@
 **待办**：commit/push → 触发 release → 下载 Linux DEB 安装 → 真实「退出→再次启动」验收 → 回填结果。
 
 **发布与安装结果**：push `aa27347..81144d5`；Action run `48209580429` 全绿，Release `v2.10.7` 发布（APK 32,420,819B / Linux DEB 75,802,458B / standalone 76,812,760B / SHA256SUMS）。DEB 校验 SHA256 与官方清单一致，`dpkg -i` 2.10.6 → **2.10.7**，二进制 SHA256 `77f8b434…` = standalone 资产 digest。实机验收：托盘退出 0.63s 进程消失、9527 监听清零、单实例锁释放；再次启动成功、双地址监听恢复、无「已经在运行」弹窗。
+
+## 阶段 50：自动 Enter 关闭态叉号恢复红色（v2.10.8，2026-12-16 18:09）
+
+**状态**：进行中（代码/文档/验证已完成，待推送与 Release 验收）。
+
+**用户要求**：自动 Enter 菜单项行尾的叉号现在是黑白色，应改为红色；勾勾已是绿色无需改动；修完发布新 Release，用户在手机装新 APK；确认电脑端是否无需重装。
+
+**实现**：
+- `android/voice_coding/lib/app_theme.dart`：新增 `AppColors.autoEnterToggleIcon(bool)` 统一映射（开启→`success` 绿色；关闭→`error` 信号红 `#FF7060`）；修正配色设计注释与 `error` token 说明（自动 Enter 关闭态叉号是唯一信号红的明确特例）。
+- `android/voice_coding/lib/main.dart`：`_buildToggleIcon` 关闭态颜色由 `textSecondary` 灰白改为 `AppColors.autoEnterToggleIcon(isEnabled)`；开启态绿色对勾不变，图标尺寸/布局/动画零变化。
+- `android/voice_coding/test/theme_contrast_test.dart`：新增 3 条断言（开启=success、关闭=error 且非 textSecondary；红叉/绿勾在菜单浮层 `surfaceRaised` 上对比度均 ≥3:1）。
+- 版本 2.10.8+24 / APP_VERSION 2.10.8；CHANGELOG [2.10.8] 双语块；README/README.zh-CN 与 Android README 中英文同步 Auto Enter 图标颜色描述与版本 badge/tag 示例；本地 AGENTS/CLAUDE 版本同步（忽略文件，不提交）。
+
+**验证**：
+- `dart format --output=none --set-exit-if-changed` 3 文件 0 改动；`flutter analyze` 0 issue。
+- `flutter test --no-pub test/theme_contrast_test.dart` 2.75s / 36 项全绿（本轮新增 3 项，≤5s）；全量 `flutter test --no-pub` 103 项全绿（5.75s，Flutter harness 启动为主；基线 100 项冷启动 12.8s，二次热缓存约 5.7s）。
+- PC 仅改 APP_VERSION：`py_compile` 通过；`.venv` 下 143 tests / 1.016s OK；release.yml YAML 解析通过；CHANGELOG 2.10.8 提取模拟通过；`git diff --check` 干净。
+- 拓扑审计 ERROR 0 / WARN 2（根文档白名单 + 忽略构建目录空目录，均为既有基线；untracked 0）。
+
+**兼容性结论**：协议与 PC 行为未变（PC 仅按双处版本一致规则同步 `APP_VERSION`），新 APK 可直接连接仍在运行的 2.10.7 PC；电脑端无需重装。
+
+**待办**：commit/push → 触发 release → 核验 run/资产 → 回填结果。
