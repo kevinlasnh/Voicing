@@ -8,7 +8,7 @@ The Android client. Streams text from the phone's voice keyboard to the desktop 
 
 - Auto-send to the computer after voice input finishes (always on)
 - Press Enter to send manually
-- "Auto Enter" toggle: with chunked voice input, fires Enter only once after a silence window (off by default, persisted across launches)
+- "Auto Enter" toggle: with chunked voice input, fires Enter only once after a silence window (off by default, persisted across launches); the trailing cross is red while off and turns into a green check while on
 - "Undo last input" restores the previously sent text
 - "Refresh connection" forces a manual reconnect
 - "Scan to connect" under the More menu — pairs with the PC by scanning its QR code; each new PC is appended to the paired-device list instead of replacing the previous one, and re-scanning the same `device_id` only merges its address history

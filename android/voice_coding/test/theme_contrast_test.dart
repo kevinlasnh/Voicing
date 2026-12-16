@@ -161,6 +161,37 @@ void main() {
     });
   });
 
+  group('自动 Enter 开关行尾图标配色', () {
+    test('开启=绿色对勾，关闭=红色叉号（不再使用灰白次级色）', () {
+      expect(AppColors.autoEnterToggleIcon(true), AppColors.success);
+      expect(AppColors.autoEnterToggleIcon(false), AppColors.error);
+      expect(
+        AppColors.autoEnterToggleIcon(false),
+        isNot(AppColors.textSecondary),
+      );
+    });
+
+    test('关闭态红色叉号在菜单浮层 surfaceRaised 上对比度 ≥ 3:1', () {
+      expect(
+        contrastRatio(
+          AppColors.autoEnterToggleIcon(false),
+          AppColors.surfaceRaised,
+        ),
+        greaterThanOrEqualTo(3.0),
+      );
+    });
+
+    test('开启态绿色对勾在菜单浮层 surfaceRaised 上对比度 ≥ 3:1', () {
+      expect(
+        contrastRatio(
+          AppColors.autoEnterToggleIcon(true),
+          AppColors.surfaceRaised,
+        ),
+        greaterThanOrEqualTo(3.0),
+      );
+    });
+  });
+
   group('黑白解构的设计约束不回退', () {
     test('大面积背景不是纯黑', () {
       expect(AppColors.background, isNot(equals(const Color(0xFF000000))));

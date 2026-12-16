@@ -15,6 +15,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [2.10.8] - 2026-12-16
+
+### Fixed
+
+- Android: the trailing cross on the "Auto Enter" toggle is red again while the toggle is off (it had turned grey-white in the v2.10.5 monochrome redesign); the enabled green check is unchanged. The colour mapping now lives in one shared `AppColors.autoEnterToggleIcon` helper covered by the palette contrast tests
+
+### Notes
+
+- Android UI colour only: no protocol, QR payload, pairing, Auto Enter behaviour, or desktop behaviour change; the desktop version number is synced in the repository only, so the PC app does not need to be reinstalled to keep working with the new APK
+
+---
+
+### 修复
+
+- 手机端：「自动 Enter」开关关闭态的行尾叉号恢复为红色（v2.10.5 黑白化改版时被改成了灰白色），开启态绿色对勾保持不变。颜色映射收敛到统一的 `AppColors.autoEnterToggleIcon`，并由配色对比度测试锁定
+
+### 说明
+
+- 仅手机端 UI 配色改动：协议、二维码内容、配对逻辑、Auto Enter 行为与桌面端功能均未变化；仓库内同步升级桌面端版本号只是遵循双处版本一致规则，电脑端不需要重新安装即可继续配合新 APK 使用
+
+---
+
 ## [2.10.7] - 2026-12-09
 
 ### Fixed

@@ -898,8 +898,8 @@ class _MainPageState extends State<MainPage>
   }) {
     final statusColor = _deviceStatusColor(device);
     // 当前发送目标用「常驻高亮 + 右侧绿色对勾」表示：高亮色与右侧菜单
-    // 点击时的 highlightColor 完全一致，对勾位置/尺寸/颜色与「自动 Enter」
-    // 行尾的绿色对勾一致，因此两套菜单的视觉语言保持一致。
+    // 点击时的 highlightColor 完全一致，对勾位置/尺寸/颜色与开启态
+    // 「自动 Enter」行尾的绿色对勾一致，因此两套菜单的视觉语言保持一致。
     final highlightColor =
         device.isActive ? AppColors.selectedTint : Colors.transparent;
     // 面板本身是圆角容器；高亮块必须跟着同样的圆角并裁剪，否则首/尾行的
@@ -1142,9 +1142,9 @@ class _MainPageState extends State<MainPage>
       child: Icon(
         isEnabled ? Icons.check : Icons.close,
         key: ValueKey(isEnabled),
-        // 黑白风格下：开启=纯白对勾（正常），关闭=中灰叉（停用）。
-        // 关闭“自动 Enter”是用户的正常设置，不是错误，因此不使用信号红。
-        color: isEnabled ? AppColors.success : AppColors.textSecondary,
+        // 2026-12-16：开启态保持绿色对勾；关闭态叉号按用户要求恢复信号红
+        // （v2.10.5 黑白化时曾改成灰白 textSecondary），映射见 AppColors。
+        color: AppColors.autoEnterToggleIcon(isEnabled),
         size: 18,
       ),
     );
