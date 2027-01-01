@@ -23,6 +23,7 @@ class VoicingProtocol {
   static const String textSendModeSubmit = 'submit';
   static const String textSendModeShadow = 'shadow';
   static const String textSendModeCommit = 'commit';
+  static const String inputErrorClipboardUnavailable = 'clipboard_unavailable';
 
   static const Set<String> clientMessageTypes = {
     typeText,
@@ -63,6 +64,20 @@ class VoicingProtocol {
     return !reply.containsKey('request_id') &&
         (shadow || reply['clear_input'] == true);
   }
+
+  /// 失败原因只属于明确拒绝的编号回执。旧端 shadow 成功也不清框，
+  /// 不能仅凭 clear_input 为 false 就推断桌面没有发出粘贴快捷键。
+  static bool rejected(Map<String, dynamic> reply) {
+    final id = reply['request_id'];
+    return reply['type'] == typeAck &&
+        id is int &&
+        id > 0 &&
+        reply['applied'] == false &&
+        reply['clear_input'] == false;
+  }
+
+  static bool clipboardUnavailable(Map<String, dynamic> reply) =>
+      rejected(reply) && reply['input_error'] == inputErrorClipboardUnavailable;
 
   static Map<String, dynamic> buildPingMessage() {
     return {'type': typePing};

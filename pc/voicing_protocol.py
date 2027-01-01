@@ -17,6 +17,7 @@ QR_PAYLOAD_VERSION = 1
 TEXT_SEND_MODE_SUBMIT = "submit"
 TEXT_SEND_MODE_SHADOW = "shadow"
 TEXT_SEND_MODE_COMMIT = "commit"
+INPUT_ERROR_CLIPBOARD = "clipboard_unavailable"
 
 CLIENT_TO_SERVER_TYPES = {
     TYPE_TEXT,
@@ -74,6 +75,7 @@ def build_connected_message(
 
 def build_ack_message(
     clear_input: bool = True, *, request_id: int | None = None, applied: bool | None = None,
+    input_error: str | None = None,
 ) -> dict:
     """旧客户端仍收到原三字段。新版将注入结果与清框指令分开，尤其是
     shadow 成功和失败都不能立即清框，但只有成功才允许后续自动回车。
@@ -86,6 +88,9 @@ def build_ack_message(
     if request_id is not None:
         message["request_id"] = request_id
         message["applied"] = clear_input if applied is None else applied
+        # 只对确定尚未按键的失败附带原因。旧端、成功与结果不明的回执不变。
+        if input_error is not None and applied is False and not clear_input:
+            message["input_error"] = input_error
     return message
 
 

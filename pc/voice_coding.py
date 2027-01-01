@@ -28,6 +28,7 @@ import sys
 import threading
 import time
 from datetime import datetime
+from typing import Callable
 
 try:  # 兼容旧测试替换 voice_coding.psutil 的用法
     import psutil
@@ -39,7 +40,7 @@ from PyQt5.QtWidgets import QApplication, QMessageBox, QSystemTrayIcon
 
 from device_identity import get_or_create_device_identity
 from platform_instance import check_single_instance, get_or_create_application, show_already_running_message
-from platform_keyboard import press_enter, type_text_at_cursor
+from platform_keyboard import ClipboardUnavailable, press_enter, type_text_at_cursor
 # platform_utils 的常用符号保留在本模块命名空间，兼容旧代码/旧测试的属性访问。
 from platform_utils import (
     WINDOWS_HOTSPOT_PREFIXES,
@@ -69,7 +70,7 @@ from voicing_state import AppState, UiSignals, state
 # Configuration / 配置
 # ============================================================
 APP_NAME = "Voicing"
-APP_VERSION = "2.11.2"
+APP_VERSION = "2.11.3"
 WS_PORT = WEBSOCKET_PORT      # WebSocket port
 AUTO_ENTER_SETTLE_DELAY_SEC = tuning.AUTO_ENTER_SETTLE_DELAY_SEC
 NATIVE_FONT_FAMILY = get_native_font_family()
@@ -126,7 +127,8 @@ def setup_logging():
 # ============================================================
 # Text Input / 文本输入
 # ============================================================
-def type_text(text: str, auto_enter: bool = False) -> bool:
+def type_text(text: str, auto_enter: bool = False, *,
+              may_continue: Callable[[], bool] | None = None) -> bool:
     """
     Type text at current cursor position.
     在当前光标位置输入文本。
@@ -148,7 +150,8 @@ def type_text(text: str, auto_enter: bool = False) -> bool:
             auto_enter=auto_enter,
             enter_delay_sec=AUTO_ENTER_SETTLE_DELAY_SEC,
             restore_delay_sec=tuning.TEXT_INPUT_RESTORE_DELAY_SEC,
-            may_continue=lambda: state.input_generation() == generation,
+            # 网络请求携带入队时的同步代次和连接状态。直接调用则沿用本地开关。
+            may_continue=may_continue or (lambda: state.input_generation() == generation),
         )
         logging.info(
             "文本注入成功: chars=%d auto_enter=%s 耗时=%.1fms",
@@ -158,6 +161,9 @@ def type_text(text: str, auto_enter: bool = False) -> bool:
         )
         return True
 
+    except ClipboardUnavailable:
+        # 桌面明确未按粘贴键。让消息层把这个可恢复的原因带给当前手机。
+        raise
     except Exception as e:
         logging.error(
             "文本注入失败: chars=%d auto_enter=%s 耗时=%.1fms error=%s",
@@ -169,7 +175,8 @@ def type_text(text: str, auto_enter: bool = False) -> bool:
         return False
 
 
-def press_enter_after_settle(delay_sec: float = AUTO_ENTER_SETTLE_DELAY_SEC) -> bool:
+def press_enter_after_settle(delay_sec: float = AUTO_ENTER_SETTLE_DELAY_SEC, *,
+                             may_continue: Callable[[], bool] | None = None) -> bool:
     """Press Enter after giving the target app time to consume a paste event."""
     generation = state.input_generation()
     if generation is None:
@@ -177,6 +184,8 @@ def press_enter_after_settle(delay_sec: float = AUTO_ENTER_SETTLE_DELAY_SEC) -> 
     try:
         # 等待期间若暂停、重新打开或退出，旧的提交指令不得再敲回车。
         if state.shutdown_event.wait(delay_sec) or state.input_generation() != generation:
+            return False
+        if may_continue is not None and not may_continue():
             return False
         press_enter()
         return True

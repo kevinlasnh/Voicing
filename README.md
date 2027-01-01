@@ -23,7 +23,7 @@ Try saying “Change ‘Send’ to ‘Submit’” with the cursor in your codin
 
 ## Downloads
 
-Install the phone app and one desktop app. [2.11.2 release notes](https://github.com/kevinlasnh/Voicing/releases/tag/v2.11.2) · [Latest checksums](https://github.com/kevinlasnh/Voicing/releases/latest/download/SHA256SUMS.txt)
+Install the phone app and one desktop app. [2.11.3 release notes](https://github.com/kevinlasnh/Voicing/releases/tag/v2.11.3) · [Latest checksums](https://github.com/kevinlasnh/Voicing/releases/latest/download/SHA256SUMS.txt)
 
 | Device | Download | Requirements |
 | --- | --- | --- |
@@ -104,6 +104,7 @@ sequenceDiagram
 | No Linux tray icon | Choose Ubuntu on Xorg at login and enable GNOME tray support. Voicing stops at startup on Wayland. |
 | Scan succeeds but the phone stays disconnected | Check that the devices can reach each other. Guest Wi-Fi may isolate clients. Check firewall access to TCP 9527 on the trusted LAN, then tap Refresh (刷新连接). |
 | Sync off (同步关闭) | Check Sync input (同步输入) in the tray. The icon pulses while waiting, stays lit when connected and turns gray when paused. |
+| Both lights stay green but successive entries never paste | Green means the connection is live. Upgrade the Linux desktop to **2.11.3** and restart it. A stalled clipboard read now has a bounded retry so later entries can proceed. If the phone reports an unresponsive clipboard (剪贴板无响应), copy a short snippet on the computer, check the cursor and existing text, then resend the draft. |
 | Text stays on the phone | Check the selected computer and cursor. Some keyboards never signal a finished segment. Check for partial text, then try the phone keyboard’s Send key. Linux uses Ctrl+V. Many terminals expect Ctrl+Shift+V, so try a text editor first. |
 | I want to undo an input | Recall (撤回上次输入) restores text to the phone only. Use Undo in the desktop app to remove pasted text. |
 

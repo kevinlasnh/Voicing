@@ -9,7 +9,9 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from typing import Callable
 
+from platform_keyboard import ClipboardUnavailable
 from voicing_protocol import (
+    INPUT_ERROR_CLIPBOARD,
     QR_SCAN_PING_SOURCE, TEXT_SEND_MODE_COMMIT, TEXT_SEND_MODE_SHADOW,
     TEXT_SEND_MODE_SUBMIT, TYPE_PING, TYPE_TEXT, build_ack_message,
     build_pong_message, build_sync_disabled_message,
@@ -29,7 +31,7 @@ _INPUT_WORKER = ThreadPoolExecutor(max_workers=1, thread_name_prefix="desktop-in
 class ClientServices:
     """装配层注入的依赖，便于旧测试继续 patch ``voice_coding.X`` 生效。"""
 
-    type_text: Callable[[str, bool], bool]
+    type_text: Callable[..., bool]
     press_enter_after_settle: Callable[..., bool]
     get_identity: Callable[[], object]
     notify_qr_probe: Callable[[str], None]
@@ -63,13 +65,18 @@ class InputCommand:
     def apply(self, services: ClientServices, generation: int, client) -> bool:
         # 任务可能已排队一段时间。关闭同步、连接已断或程序退出时，不再向
         # 当前光标发送积压文字。不能依赖刚入队时读到的开关。
-        if generation != state.input_generation() or getattr(client, "closed", False) is True:
+        def still_current() -> bool:
+            # 读取剪贴板期间手机也可能已经断开。把同一个检查传到发按键前，
+            # 避免慢读取恢复时把旧连接的文字或回车送进此刻的窗口。
+            return (generation == state.input_generation()
+                    and getattr(client, "closed", False) is not True
+                    and getattr(client, "open", True) is not False)
+
+        if not still_current():
             return False
         if self.mode == TEXT_SEND_MODE_COMMIT:
-            return self.auto_enter and services.press_enter_after_settle()
-        if self.raw:
-            return services.type_text(self.text)
-        return services.type_text(self.text, self.auto_enter)
+            return self.auto_enter and services.press_enter_after_settle(may_continue=still_current)
+        return services.type_text(self.text, self.auto_enter, may_continue=still_current)
 
 
 async def process_message(message, *, client, services: ClientServices, record, registry):
@@ -112,15 +119,25 @@ async def process_message(message, *, client, services: ClientServices, record, 
         return None if command.raw else build_sync_disabled_message(request_id=command.request_id)
 
     started = time.perf_counter()
-    applied = await asyncio.get_running_loop().run_in_executor(
-        _INPUT_WORKER, command.apply, services, generation, client,
-    )
+    LOGGER.info("文本入队: remote=%s request_id=%s mode=%s chars=%d",
+                record.remote_address, command.request_id, command.mode, len(command.text))
+    input_error = None
+    try:
+        applied = await asyncio.get_running_loop().run_in_executor(
+            _INPUT_WORKER, command.apply, services, generation, client,
+        )
+    except ClipboardUnavailable as exc:
+        # 读取预算用完也要回复本次请求。连接仍可用，不必等待手机超时重连。
+        applied = False
+        input_error = INPUT_ERROR_CLIPBOARD
+        LOGGER.warning("粘贴前剪贴板无响应: request_id=%s %s", command.request_id, exc)
     clear = applied and command.mode != TEXT_SEND_MODE_SHADOW
     LOGGER.info(
-        "文本注入处理: remote=%s mode=%s chars=%d auto_enter=%s applied=%s clear_input=%s 耗时=%.1fms",
-        record.remote_address, command.mode, len(command.text), command.auto_enter, applied,
+        "文本注入处理: remote=%s request_id=%s mode=%s chars=%d auto_enter=%s applied=%s clear_input=%s 耗时=%.1fms",
+        record.remote_address, command.request_id, command.mode, len(command.text), command.auto_enter, applied,
         clear, (time.perf_counter() - started) * 1000,
     )
     if command.raw:
         return None
-    return build_ack_message(clear_input=clear, request_id=command.request_id, applied=applied)
+    return build_ack_message(clear_input=clear, request_id=command.request_id,
+                             applied=applied, input_error=input_error)

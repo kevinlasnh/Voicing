@@ -60,10 +60,11 @@
   },
   "optional_fields": {
     "text": ["request_id"],
-    "ack": ["request_id", "applied"],
+    "ack": ["request_id", "applied", "input_error"],
     "sync_disabled": ["request_id"],
     "ping": ["source"]
   },
+  "input_errors": ["clipboard_unavailable"],
   "text_send_modes": ["submit", "shadow", "commit"],
   "qr_payload": {
     "required_fields": [

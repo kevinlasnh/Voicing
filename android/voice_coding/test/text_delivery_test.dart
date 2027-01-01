@@ -50,6 +50,16 @@ void main() {
     editor.clearComposing();
   }
 
+  void clipboardFailure(FakeVoicingWebSocketChannel socket, int index) {
+    socket.reply({
+      'type': 'ack',
+      'request_id': socket.sent(index)['request_id'],
+      'applied': false,
+      'clear_input': false,
+      'input_error': 'clipboard_unavailable',
+    });
+  }
+
   scenario('语音预编辑期间不发，结束时即使文字未变也自动发送一次', (tester, c, socket) async {
     // 输入法先给出候选再修订。即使停顿已超过自动回车的等待时间，带有
     // composing 标记的候选也不能发给电脑，否则用户会看到两份不同的文字。
@@ -190,6 +200,71 @@ void main() {
     expect(socket.sentMessages, hasLength(2));
   });
 
+  scenario('当前剪贴板故障提示保留设备名和草稿，主动提交或编辑即清除', (tester, c, socket) async {
+    final editor = c.textController;
+    compose(editor, '留在手机');
+    clipboardFailure(socket, 0);
+    await tester.pump(settings.shadowQuiet);
+    expect(c.deliveryFeedback, '${c.activeDeviceName} 剪贴板无响应，请在电脑复制文字后重发');
+    expect(c.status, ConnectionStatus.connected);
+    expect(editor.text, '留在手机');
+    expect(socket.sentMessages, hasLength(1));
+    await c.sendText();
+    expect(c.deliveryFeedback, isNull);
+    clipboardFailure(socket, 1);
+    await tester.pump();
+    expect(c.deliveryFeedback, contains('剪贴板'));
+    editor.text = '编辑后的内容';
+    expect(c.deliveryFeedback, isNull);
+    await c.sendText();
+    socket.confirm(2);
+    await tester.pump();
+    expect(editor.text, isEmpty);
+    expect(c.deliveryFeedback, isNull);
+  });
+
+  scenario('明确未按粘贴时等下一次定稿，只补失败尾段与续写', (tester, c, socket) async {
+    final editor = c.textController;
+    compose(editor, '甲🌙');
+    socket.confirm(0);
+    await tester.pump();
+    compose(editor, '甲🌙乙');
+    editor.value = const TextEditingValue(
+        text: '甲🌙乙丙', composing: TextRange(start: 4, end: 5));
+    clipboardFailure(socket, 1);
+    await tester.pump(settings.shadowQuiet);
+    expect(c.deliveryFeedback, isNull);
+    expect(socket.sentMessages, hasLength(2));
+    editor.clearComposing();
+    expect(socket.sent(2)['content'], '乙丙');
+    socket.confirm(2);
+    await tester.pump(settings.shadowQuiet);
+    expect(socket.sentMessages, hasLength(3));
+    expect(editor.text, isEmpty);
+    expect(c.lastSentText, '甲🌙乙丙');
+  });
+
+  scenario('无编号错误不消费请求，旧语音的剪贴板故障不影响新手动提交', (tester, c, socket) async {
+    compose(c.textController, '旧语音');
+    socket.reply({
+      'type': 'ack',
+      'clear_input': false,
+      'input_error': 'clipboard_unavailable',
+    });
+    await tester.pump(settings.shadowQuiet);
+    expect(c.textController.text, '旧语音');
+    expect(c.deliveryFeedback, isNull);
+    c.textController.text = '新提交';
+    await c.sendText();
+    clipboardFailure(socket, 0);
+    await tester.pump();
+    expect(c.deliveryFeedback, isNull);
+    socket.confirm(1);
+    await tester.pump();
+    expect(c.textController.text, isEmpty);
+    expect(c.lastSentText, '新提交');
+  });
+
   scenario('上一笔未确认时新语音立即发送，旧失败不打断新语音', (tester, c, socket) async {
     c.textController.text = '上一笔';
     await c.sendText();
@@ -202,6 +277,78 @@ void main() {
     expect(c.textController.text, isEmpty);
     expect(c.lastSentText, '下一笔');
     expect(socket.sentMessages, hasLength(2));
+  });
+
+  scenario('旧语音失败恰逢整句替换，输入法只撤掉下划线也能发送新句', (tester, c, socket) async {
+    final editor = c.textController;
+    compose(editor, '旧句');
+    editor.value = const TextEditingValue(
+        text: '新句', composing: TextRange(start: 0, end: 2));
+    socket.confirm(0, applied: false);
+    await tester.pump(settings.shadowQuiet);
+    expect(socket.sentMessages, hasLength(1));
+    expect(c.status, ConnectionStatus.connected);
+    expect(c.deliveryFeedback, isNull);
+    editor.clearComposing();
+    expect(socket.sent(1)['content'], '新句');
+    expect(socket.sent(1)['send_mode'], 'shadow');
+    socket.confirm(1);
+    await tester.pump(settings.shadowQuiet);
+    expect(editor.text, isEmpty);
+    expect(c.lastSentText, '新句');
+    expect(socket.sentMessages, hasLength(2));
+  });
+
+  scenario('尾段失败后继续语音不重放已确认前缀，手动提交仅补尾段', (tester, c, socket) async {
+    await c.toggleAutoEnter();
+    final editor = c.textController;
+    compose(editor, '甲🌙');
+    socket.confirm(0);
+    await tester.pump();
+    compose(editor, '甲🌙乙');
+    editor.value = const TextEditingValue(
+        text: '甲🌙乙丙', composing: TextRange(start: 4, end: 5));
+    socket.confirm(1, applied: false);
+    await tester.pump();
+    editor.clearComposing();
+    compose(editor, '甲🌙乙丙丁');
+    await tester.pump(settings.shadowQuiet);
+    expect(socket.sentMessages, hasLength(2));
+    expect(editor.text, '甲🌙乙丙丁');
+    expect(c.deliveryFeedback, isNull);
+    await c.sendText();
+    expect(socket.sent(2)['content'], '乙丙丁');
+    socket.confirm(2);
+    await tester.pump();
+    expect(socket.sent(3)['send_mode'], 'commit');
+    socket.confirm(3);
+    await tester.pump();
+    expect(editor.text, isEmpty);
+    expect(socket.sentMessages, hasLength(4));
+  });
+
+  scenario('首段失败后不自动重发原句或续写，分段结果不明也不补回车', (tester, c, socket) async {
+    await c.toggleAutoEnter();
+    final editor = c.textController;
+    compose(editor, '原句');
+    socket.confirm(0, applied: false);
+    await tester.pump();
+    compose(editor, '原句');
+    compose(editor, '原句续写');
+    await tester.pump(settings.shadowQuiet);
+    expect(socket.sentMessages, hasLength(1));
+
+    editor.clear();
+    compose(editor, '甲');
+    compose(editor, '甲乙');
+    socket.confirm(1, applied: false);
+    socket.confirm(2);
+    await tester.pump();
+    compose(editor, '甲乙丙');
+    await tester.pump(settings.shadowQuiet);
+    expect(socket.sentMessages, hasLength(3));
+    expect(editor.text, '甲乙丙');
+    expect(c.deliveryFeedback, isNull);
   });
 
   scenario('注入失败或暂停后保持草稿，禁止补回车', (tester, c, socket) async {

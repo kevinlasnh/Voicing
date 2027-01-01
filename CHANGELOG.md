@@ -15,6 +15,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [2.11.3] - 2027-01-01
+
+### Linux desktop and Android
+
+- Fixed a Linux X11 clipboard read that could block every subsequent dictation while both devices still showed a live connection. Reads now time out and can try another text format. Later requests can use the same connection.
+- The desktop checks the connection and focus before pasting. It leaves newer clipboard copies intact and never retries paste or Enter automatically.
+- Android shows the actual connection state on resume. If the clipboard stays unresponsive before paste, the phone names the computer and keeps the draft. A late failure no longer suppresses a new dictated sentence. A confirmed prefix stays in place when retrying a failed final segment.
+- Upgrade and restart the Linux desktop. Install Android build 29 over the current app. Existing pairings remain valid.
+
+### Linux 桌面端与 Android 手机端
+
+- 修复两端都显示已连接，Linux X11 剪贴板读取却卡住整个输入线程的问题。读取超时后可换用另一种文本格式，后续语音可以在原连接上继续发送。
+- 粘贴前重新检查连接和焦点，保留用户刚复制的内容。不会自动重复粘贴或回车。
+- 手机回到前台时显示实际连接状态。若粘贴前剪贴板持续无响应，手机会提示对应电脑并保留草稿。上一句失败不再阻止新句定稿。仅末段失败时，补发会保留已确认的前缀。
+- Linux 桌面端升级后重启。手机覆盖安装构建号 29 的 APK，原配对继续有效。
+
+---
+
 ## [2.11.2] - 2027-01-01
 
 ### Android

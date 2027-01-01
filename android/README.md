@@ -2,9 +2,9 @@
 
 **English** · [简体中文](README.zh-CN.md)　|　[Project home](../README.md) · [Download APK](https://github.com/kevinlasnh/Voicing/releases/latest/download/voicing.apk) · [Build and test](../docs/development.md#android)
 
-Android **2.11.2+28**. After pairing, **start voice typing on your phone’s keyboard, speak and stop**. Voicing automatically pastes the confirmed words at the desktop cursor.
+Android **2.11.3+29**. After pairing, **start voice typing on your phone’s keyboard, speak and stop**. Voicing automatically pastes the confirmed words at the desktop cursor.
 
-Upgrading from 2.11.1? Install the new APK over your current app to restore QR tracking. You can keep your desktop app and existing pairings.
+Upgrade the Linux desktop to **2.11.3** and restart the tray app. Install the new APK over the existing phone app. Your pairings stay in place.
 
 ## Pair and try one sentence
 
@@ -51,10 +51,12 @@ The keyboard can finalize part of a sentence before you finish speaking. Editing
 | Status | Next step |
 | --- | --- |
 | Mint · Connected (已连接) | Check the target and cursor, then speak. |
-| Blue · Connecting (连接中) | Wait for reconnection. Voicing checks again when it returns to the foreground. |
+| Blue · Connecting (连接中) | After resuming, wait for the selected computer to complete its handshake and turn green before speaking. Drafts kept during reconnection are never replayed automatically. |
 | Lilac · Sync off (同步关闭) | The device is online. Enable Sync input (同步输入) in the desktop tray. |
 | Pink · Disconnected (未连接) | Check the desktop app, LAN reachability and firewall access to TCP 9527, then refresh. |
 
 The phone clears a completed entry after the quiet period and successful receipts. It keeps the draft on failure, disconnection or a 15-second receipt timeout. The target stays visible. If the paste failed, tap Send again on the same connection. A paste can succeed even when its receipt is lost, so check the computer first. A receipt for a different computer or an older draft cannot clear your current text.
+
+**If you see 剪贴板无响应 (clipboard unresponsive)**, the computer did not issue a paste for that segment. Copy a short snippet on the computer, focus the intended field, check the existing text and tap Send. If only the last segment failed, the phone sends the missing suffix and leaves the confirmed prefix in place.
 
 [Follow the full sequence](../README.md#how-a-sentence-travels) · [Troubleshoot the desktop](../README.md#troubleshooting) · [Read the changelog](../CHANGELOG.md)

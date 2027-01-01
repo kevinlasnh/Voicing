@@ -4,6 +4,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:voicing/app_settings.dart';
+import 'package:voicing/connection_recovery_policy.dart';
 import 'package:voicing/saved_server.dart';
 import 'package:voicing/voicing_connection_controller.dart';
 
@@ -212,5 +213,48 @@ void main() {
     expect(factory.channels.length, greaterThan(before));
     expect(c.pairedDevices.single.connected, isTrue);
     c.dispose();
+  });
+
+  testWidgets('前台重连时只按当前目标的正式欢迎帧亮绿灯，不重放未确认的草稿', (tester) async {
+    final other = pc.copyWith(deviceId: 'pc-2', ip: '192.0.2.11');
+    await seedPairedDevices([pc, other], activeDeviceKey: pc.deviceKey);
+    final factory = FakeChannelFactory();
+    factory.behaviors[pc.ip] = FakeServerBehavior(accept: true);
+    factory.behaviors[other.ip] =
+        FakeServerBehavior(deviceId: other.deviceId, accept: true);
+    final c = create(factory);
+    try {
+      await c.initialize();
+      await tester.pump();
+      expect(c.displayStatus, ConnectionStatus.connected);
+      c.textController.text = '等待回执';
+      await c.sendText();
+      final before = factory.channels.length;
+
+      // 让另一台电脑先恢复，当前目标的探测和正式握手各等待一次欢迎帧。
+      const delay = Duration(milliseconds: 10);
+      factory.behaviors[pc.ip] =
+          FakeServerBehavior(accept: true, connectedDelay: delay);
+      await c.handleLifecycleState(AppLifecycleState.paused);
+      await c.handleLifecycleState(AppLifecycleState.resumed);
+      await tester.pump();
+      expect(c.status, ConnectionStatus.connecting);
+      expect(c.displayStatus, ConnectionStatus.connecting);
+      await tester.pump(delay);
+      expect(c.displayStatus, ConnectionStatus.connecting);
+      c.selectDevice(other.deviceKey);
+      expect(c.displayStatus, ConnectionStatus.connected);
+      c.selectDevice(pc.deviceKey);
+      expect(c.displayStatus, ConnectionStatus.connecting);
+
+      await tester.pump(delay);
+      expect(c.displayStatus, ConnectionStatus.connected);
+      expect(c.textController.text, '等待回执');
+      for (final channel in factory.channels.skip(before)) {
+        expect(channel.sentMessages, isEmpty);
+      }
+    } finally {
+      c.dispose();
+    }
   });
 }

@@ -42,6 +42,10 @@ Suppose the keyboard just finalized a new word. These two messages use the same 
 
 `applied: true` reports that the desktop performed the input operation. `clear_input: false` keeps the prefix on the phone so it can compute the next increment. Each `request_id` is scoped to its connection. A paused desktop returns `sync_disabled`.
 
+On Linux X11 each clipboard snapshot has a two-second budget by default, including format discovery and up to two read attempts. After a timeout the reader prefers another advertised text format. Writes, paste and Enter are never retried automatically. Logs correlate queueing and completion by connection and request ID without recording the text.
+
+Only a confirmed clipboard stall before paste adds `input_error: "clipboard_unavailable"` to a numbered receipt, with both `applied` and `clear_input` set to `false`. The phone retains the draft. If only the last segment failed before paste, the next keyboard confirmation or manual submission can complete the suffix. Missing receipts, other outstanding segments and failures to restore the clipboard after paste do not trigger a replay. Unnumbered receipts keep their legacy shape.
+
 | `send_mode` | Trigger | Desktop action |
 | --- | --- | --- |
 | `shadow` | Finalized segment or manual completion of a dictated prefix | Paste only the added text. Ignore Auto Enter. |

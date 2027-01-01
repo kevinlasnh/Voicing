@@ -1,10 +1,13 @@
 from __future__ import annotations
 
 import ctypes
+import logging
 import shutil
 import subprocess
 import threading
+import time
 import uuid
+from contextlib import closing
 from dataclasses import dataclass
 from typing import Any, Callable
 
@@ -143,12 +146,24 @@ def type_text_at_cursor(
     """仅在仍持有本次粘贴内容时恢复旧文本或 X11 截图，保留用户中途的复制操作。"""
     ensure_runtime_supported()
     clipboard = _get_clipboard_backend()
+    if isinstance(clipboard, _X11ClipboardBackend):
+        # 同一次输入复用一个到 X 服务器的连接。不同请求之间不保留窗口、
+        # 所有权或草稿信息，失败时也会释放连接。
+        with closing(clipboard.open_display()):
+            _apply_text(clipboard, text, auto_enter, enter_delay_sec, restore_delay_sec, may_continue)
+    else:
+        _apply_text(clipboard, text, auto_enter, enter_delay_sec, restore_delay_sec, may_continue)
+
+
+def _apply_text(clipboard, text, auto_enter, enter_delay_sec, restore_delay_sec, may_continue):
 
     def check_active() -> None:
         # 剪贴板读取、热键模拟和等待均可能跨越一次暂停/恢复。逐步核验
         # 本次输入的许可，防止已经排队的按键在关掉同步后继续执行。
         if may_continue is not None and not may_continue():
             raise InterruptedError("同步已暂停或连接代次已变化")
+        if isinstance(clipboard, _X11ClipboardBackend):
+            clipboard.check_focus()
 
     check_active()
     old_clipboard = clipboard.paste()
@@ -175,11 +190,15 @@ def type_text_at_cursor(
         if copied:
             threading.Event().wait(restore_delay_sec)
             try:
-                if clipboard.paste() == text and old_clipboard != text:
+                # 即使用户刚好复制了相同的文字，只要 X11 所有者已变化，也不能
+                # 恢复旧内容。读取新剪贴板前先判断，避免再等一个失联窗口。
+                can_restore = not isinstance(clipboard, _X11ClipboardBackend) or clipboard.still_owner()
+                if can_restore and clipboard.paste() == text and old_clipboard != text:
                     clipboard.copy(old_clipboard)
-            except Exception:
-                # 读取失败时无法证明所有权，禁止再次写入覆盖用户内容。
-                pass
+            except Exception as exc:
+                # 恢复失败不能覆盖用户刚复制的内容，也不能把已执行的粘贴当作
+                # 可重试的失败。只记异常类型，剪贴板字节和语音正文都不落日志。
+                logging.warning("剪贴板恢复未完成，已停止写入: %s", type(exc).__name__)
         if (copied_primary and old_primary is not None
                 and _paste_primary_selection_if_supported() == text):
             _copy_to_primary_selection_if_supported(old_primary)
@@ -197,13 +216,22 @@ class _PyperclipClipboardBackend:
         pyperclip.copy(text)
 
 
-class _X11ClipboardBackend(_PyperclipClipboardBackend):
-    """保留截图原始字节。只对 Linux X11 的 PNG 增加处理，文本仍走原路径。"""
+class ClipboardUnavailable(TimeoutError):
+    """仅表示粘贴前剪贴板无响应。按键后的恢复错误不能作为重发依据。"""
+
+    def __init__(self, message: str, target: str | None = None):
+        super().__init__(message)
+        self.target = target
+
+
+class _X11ClipboardBackend:
+    """X11 文本和截图共用有时限的读写，避免一个无响应的选择区占住输入线程。"""
 
     _PNG = b"\x89PNG\r\n\x1a\n"
+    _text_formats = ("UTF8_STRING", "text/plain;charset=utf-8", "text/plain", "STRING", "TEXT")
 
     @staticmethod
-    def _xclip(target: str, data: bytes | None = None) -> bytes:
+    def _xclip(target: str, *, timeout: float, data: bytes | None = None) -> bytes:
         # 写入时 xclip 会派生持有选择区的子进程。不能让它保留管道写端，
         # 否则父进程会一直等待下一次复制。图片始终只在内存和管道中传递。
         reading = data is None
@@ -211,34 +239,97 @@ class _X11ClipboardBackend(_PyperclipClipboardBackend):
             ["xclip", "-selection", "clipboard", "-target", target, "-out" if reading else "-in"],
             input=data, stdout=subprocess.PIPE if reading else subprocess.DEVNULL,
             stderr=subprocess.DEVNULL, env=system_subprocess_env(),
-            timeout=tuning.X11_CLIPBOARD_TIMEOUT_SEC, check=target != "TARGETS",
+            timeout=timeout, check=True,
         ).stdout or b""
 
+    @staticmethod
+    def _display():
+        # Windows 无需安装或导入 Xlib。只向 X 服务器查询窗口编号，
+        # 不在这里向剪贴板所有者发起可能无限等待的内容请求。
+        from Xlib.display import Display
+
+        return Display()
+
+    def open_display(self):
+        self.display = self._display()
+        self.selection = self.display.intern_atom("CLIPBOARD")
+        self.focus = self.display.get_input_focus().focus
+        self.owner = None
+        return self.display
+
+    def check_focus(self) -> None:
+        if self.display.get_input_focus().focus != self.focus:
+            raise InterruptedError("剪贴板操作期间输入焦点已切换，已取消后续按键")
+
+    def still_owner(self) -> bool:
+        return self.owner is not None and self.owner == self.display.get_selection_owner(self.selection)
+
     def paste(self) -> str | bytes:
-        try:
-            text = super().paste()
-        except UnicodeDecodeError as exc:
-            # 一些 X11 选择区所有者对默认文本请求也直接返回 PNG。pyperclip
-            # 在解码处失败，此时不能将其视作空剪贴板，否则用户的截图会丢失。
-            if isinstance(exc.object, bytes) and exc.object.startswith(self._PNG):
-                return exc.object
-            raise
-        if text:
-            return text
-        # 另一些程序仅响应明确的 image/png 请求。空文本与真正空剪贴板
-        # 不能混为一谈。若两次读取之间所有者已变化，放弃本次输入。
-        if b"image/png" not in self._xclip("TARGETS").splitlines():
-            return text
-        image = self._xclip("image/png")
-        if not image.startswith(self._PNG):
-            raise RuntimeError("读取截图期间剪贴板内容变化，已保留当前剪贴板")
-        return image
+        # 仅确实没有所有者时才按空剪贴板处理，xclip 失败不能当成空文本。
+        self.owner = self.display.get_selection_owner(self.selection)
+        if not self.owner:
+            return ""
+        value = self._read_with_retry()
+        if not self.still_owner():
+            raise RuntimeError("读取期间剪贴板所有者变化，已保留当前剪贴板")
+        return value
+
+    def _read_with_retry(self) -> str | bytes:
+        # 一次快照内的格式查询、内容读取和重试共用预算。超时由 subprocess.run
+        # 终止并回收那次读取进程。只重开只读请求，不重复写入或模拟按键。
+        attempts = tuning.X11_CLIPBOARD_READ_ATTEMPTS
+        deadline = time.monotonic() + tuning.X11_CLIPBOARD_TIMEOUT_SEC
+        skip = None
+        for remaining in range(attempts, 1, -1):
+            now = time.monotonic()
+            try:
+                return self._read_selection(now + (deadline - now) / remaining, skip)
+            except ClipboardUnavailable as exc:
+                if time.monotonic() >= deadline:
+                    raise
+                # 部分所有者只响应一种文本表示。优先改读它声明的其他文本
+                # 格式。仅在格式查询本身超时时，直接尝试标准 UTF-8 请求。
+                skip = exc.target
+                logging.warning("X11 剪贴板读取超时: 格式=%s 剩余次数=%d", skip, remaining - 1)
+        return self._read_selection(deadline, skip)
+
+    def _read_selection(self, deadline: float, skip: str | None) -> str | bytes:
+        def read(target: str) -> bytes:
+            try:
+                return self._xclip(target, timeout=max(0, deadline - time.monotonic()))
+            except subprocess.TimeoutExpired as exc:
+                raise ClipboardUnavailable(f"读取 {target} 超时", target) from exc
+
+        if skip == "TARGETS":
+            raw = read("UTF8_STRING")
+            # 无格式信息时无法判断空响应是空文本还是未识别的二进制数据。
+            if not raw:
+                raise ClipboardUnavailable("无法确认剪贴板格式")
+            return raw if raw.startswith(self._PNG) else raw.decode("utf-8")
+        targets = read("TARGETS").splitlines()
+        # 截图来源不一定响应文本请求。先看支持的格式，避免对仅有
+        # image/png 的窗口发出会一直等不到答复的 UTF8_STRING 请求。
+        formats = [target for target in self._text_formats if target.encode() in targets]
+        if formats:
+            target = next((fmt for fmt in formats if fmt != skip), formats[0])
+            raw = read(target)
+            if raw.startswith(self._PNG):
+                return raw
+            if raw or b"image/png" not in targets:
+                return raw.decode("utf-8")
+        if b"image/png" in targets:
+            image = read("image/png")
+            if image.startswith(self._PNG):
+                return image
+        raise RuntimeError("剪贴板格式不支持或已变化，已保留当前剪贴板")
 
     def copy(self, text: str | bytes) -> None:
-        if isinstance(text, bytes):
-            self._xclip("image/png", text)
-            return
-        super().copy(text)
+        # pyperclip 的 xclip 文本路径会无限等待，写入失败也不检查退出码。
+        target, data = ("image/png", text) if isinstance(text, bytes) else ("UTF8_STRING", text.encode())
+        try:
+            self._xclip(target, timeout=tuning.X11_CLIPBOARD_TIMEOUT_SEC, data=data)
+        except subprocess.TimeoutExpired as exc:
+            raise ClipboardUnavailable("写入超时") from exc
 
 
 class _WlClipboardBackend:
@@ -262,7 +353,10 @@ class _WlClipboardBackend:
 def _get_clipboard_backend():
     if _is_linux_wayland() and shutil.which("wl-copy") and shutil.which("wl-paste"):
         return _WlClipboardBackend()
-    if get_platform() == "linux" and not _is_linux_wayland() and shutil.which("xclip"):
+    if get_platform() == "linux" and not _is_linux_wayland():
+        if not shutil.which("xclip"):
+            # 独立版缺少依赖时不能退回无超时的系统剪贴板调用。
+            raise RuntimeError("Linux X11 输入需要安装 xclip")
         return _X11ClipboardBackend()
     return _PyperclipClipboardBackend()
 

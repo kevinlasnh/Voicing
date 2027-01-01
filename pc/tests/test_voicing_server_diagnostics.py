@@ -8,7 +8,7 @@ import socket
 import sys
 import unittest
 from pathlib import Path
-from unittest.mock import MagicMock, patch
+from unittest.mock import ANY, MagicMock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
@@ -245,7 +245,7 @@ class HandleClientDiagnosticsTests(unittest.TestCase):
                 )
             )
 
-        services.type_text.assert_called_once_with("hello", False)
+        services.type_text.assert_called_once_with("hello", False, may_continue=ANY)
         self.assertIn("文本注入处理", "\n".join(logs.output))
         self.assertEqual(websocket.sent[-1]["type"], "ack")
         self.assertFalse(websocket.sent[-1]["clear_input"])

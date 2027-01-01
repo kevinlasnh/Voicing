@@ -8,6 +8,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from voicing_protocol import (
     CLIENT_TO_SERVER_TYPES,
     DEFAULT_SERVER_IP,
+    INPUT_ERROR_CLIPBOARD,
     QR_SCAN_PING_SOURCE,
     QR_PAYLOAD_TYPE,
     QR_PAYLOAD_VERSION,
@@ -95,7 +96,8 @@ class ProtocolContractTests(unittest.TestCase):
         })
         for direction, kind, sample in (
             ("client_to_server", "text", build_text_message("x", request_id=19)),
-            ("server_to_client", "ack", build_ack_message(False, request_id=19, applied=True)),
+            ("server_to_client", "ack", build_ack_message(False, request_id=19, applied=False,
+                                                          input_error=INPUT_ERROR_CLIPBOARD)),
             ("server_to_client", "sync_disabled", build_sync_disabled_message(request_id=19)),
         ):
             self.assertEqual(set(sample), set(legacy[direction][kind]) | set(optional[kind]))
@@ -103,7 +105,12 @@ class ProtocolContractTests(unittest.TestCase):
         shadow = build_ack_message(False, request_id=91, applied=True)
         self.assertFalse(shadow["clear_input"])
         self.assertTrue(shadow["applied"])
+        self.assertNotIn("input_error", shadow)
         self.assertFalse(build_ack_message(False, request_id=91, applied=False)["applied"])
+        self.assertEqual(self.contract["input_errors"], [INPUT_ERROR_CLIPBOARD])
+        self.assertNotIn("input_error", build_ack_message(False, applied=False, input_error=INPUT_ERROR_CLIPBOARD))
+        self.assertNotIn("input_error", build_ack_message(True, request_id=9, applied=True,
+                                                          input_error=INPUT_ERROR_CLIPBOARD))
 
     def test_qr_payload_builder_matches_contract(self):
         qr_contract = self.contract["qr_payload"]

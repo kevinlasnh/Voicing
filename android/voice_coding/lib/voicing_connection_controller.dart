@@ -88,8 +88,6 @@ class VoicingConnectionController extends ChangeNotifier {
   String? _deliveryFeedback;
   String? get deliveryFeedback => _deliveryFeedback;
   DateTime? _foregroundRecoveryUntil;
-  Timer? _foregroundRecoveryTimer;
-  bool _displayConnectedDuringForegroundRecovery = false;
 
   // 网络画像：初始化时拉取一次，之后订阅原生变化。
   NetworkSnapshot _networkSnapshot = NetworkSnapshot.empty;
@@ -103,12 +101,9 @@ class VoicingConnectionController extends ChangeNotifier {
   ConnectionStatus get status =>
       _activeLink?.status ?? ConnectionStatus.disconnected;
 
-  ConnectionStatus get displayStatus {
-    if (_displayConnectedDuringForegroundRecovery && _activeLink != null) {
-      return ConnectionStatus.connected;
-    }
-    return status;
-  }
+  /// 回到前台会关闭旧通道。顶部状态必须与当前发送目标一致，不能沿用
+  /// 休眠前的绿灯，否则正式欢迎帧到达前结束的语音看起来也能发送。
+  ConnectionStatus get displayStatus => status;
 
   bool get syncEnabled => _activeLink?.syncEnabled ?? _syncEnabledFallback;
   bool get autoEnterEnabled => _autoEnterEnabled;
@@ -650,7 +645,9 @@ class VoicingConnectionController extends ChangeNotifier {
           !_recoveryPolicy.shouldForceReconnectOnResume()) {
         return;
       }
-      _beginForegroundRecovery();
+      // 恢复窗口只缩短超时与重试间隔。实际状态由并行探测与正式握手更新。
+      _foregroundRecoveryUntil =
+          _recoveryPolicy.startForegroundRecovery(DateTime.now());
       _connectAllDevices(reason: 'app resumed', resetBackoff: true);
     }
   }
@@ -1437,29 +1434,8 @@ class VoicingConnectionController extends ChangeNotifier {
   // 前台恢复
   // ---------------------------------------------------------------------------
 
-  void _beginForegroundRecovery() {
-    final now = DateTime.now();
-    _foregroundRecoveryUntil = _recoveryPolicy.startForegroundRecovery(now);
-    _displayConnectedDuringForegroundRecovery =
-        status == ConnectionStatus.connected;
-    _foregroundRecoveryTimer?.cancel();
-    _foregroundRecoveryTimer = Timer(
-      _foregroundRecoveryUntil!.difference(now),
-      () {
-        if (_displayConnectedDuringForegroundRecovery) {
-          _displayConnectedDuringForegroundRecovery = false;
-          notifyListeners();
-        }
-      },
-    );
-    notifyListeners();
-  }
-
   void _endForegroundRecovery() {
     _foregroundRecoveryUntil = null;
-    _foregroundRecoveryTimer?.cancel();
-    _foregroundRecoveryTimer = null;
-    _displayConnectedDuringForegroundRecovery = false;
   }
 
   bool _isForegroundRecoveryActive({DateTime? now}) {
@@ -1598,8 +1574,6 @@ class VoicingConnectionController extends ChangeNotifier {
     _qrPairingFailed = false;
     _heartbeatTimer?.cancel();
     _heartbeatTimer = null;
-    _foregroundRecoveryTimer?.cancel();
-    _foregroundRecoveryTimer = null;
     _delivery?.dispose();
     _delivery = null;
     final qrRace = _qrRace;

@@ -353,67 +353,185 @@ class PlatformKeyboardTests(unittest.TestCase):
                     platform_keyboard._PyperclipClipboardBackend,
                 )
 
+    def x11_backend(self):
+        # 替代的是 X 服务器的所有权查询。即使在 Windows CI，也能完整检查
+        # xclip 的参数和故障路径，不向开发者正在使用的剪贴板读写数据。
+        backend = platform_keyboard._X11ClipboardBackend()
+        display = MagicMock()
+        display.get_selection_owner.return_value = 1
+        backend._display = MagicMock(return_value=display)
+        return backend
+
     def test_x11_png_is_restored_without_converting_it_to_text(self):
-        # xclip 可能把截图原样返回给 pyperclip 的文本请求，错误对象仍含原字节。
+        # 有的工具即使被要求读取文本，仍返回原始截图。写入和恢复均应
+        # 检查退出码并脱离 stdout 管道，否则持有选择区的子进程会拖住调用方。
         png = (Path(__file__).resolve().parents[1] / "assets" / "icon_1024.png").read_bytes()
-        error = UnicodeDecodeError("utf-8", png, 0, 1, "invalid start byte")
+        targets = b"TARGETS\nUTF8_STRING\n"
+        new = "新文字".encode()
+        replies = [targets, png, b"", targets, new, targets, new, b""]
         with (
-            patch("platform_keyboard.get_platform", return_value="linux"),
-            patch("platform_keyboard.is_wayland_session", return_value=False),
-            patch("platform_keyboard.shutil.which", return_value="/usr/bin/xclip"),
-            patch("pyperclip.paste", side_effect=[error, "新文字", "新文字"]),
-            patch("pyperclip.copy") as copy,
-            patch("platform_keyboard.subprocess.run") as run,
+            patch("platform_keyboard.ensure_runtime_supported"),
+            patch("platform_keyboard._is_linux_wayland", return_value=False),
+            patch("platform_keyboard._get_clipboard_backend", return_value=self.x11_backend()),
+            patch("platform_keyboard.subprocess.run",
+                  side_effect=[MagicMock(stdout=data) for data in replies]) as run,
             patch("platform_keyboard.paste_from_clipboard") as paste,
         ):
             platform_keyboard.type_text_at_cursor("新文字", restore_delay_sec=0)
-        copy.assert_called_once_with("新文字")
         paste.assert_called_once_with()
-        run.assert_called_once()
-        self.assertEqual(run.call_args.args[0][-2:], ["image/png", "-in"])
-        self.assertEqual(run.call_args.kwargs["input"], png)
-        self.assertIs(run.call_args.kwargs["stdout"], platform_keyboard.subprocess.DEVNULL)
+        writes = [c for c in run.call_args_list if c.args[0][-1] == "-in"]
+        self.assertEqual([(c.args[0][-2], c.kwargs["input"]) for c in writes],
+                         [("UTF8_STRING", new), ("image/png", png)])
+        for call in writes:
+            self.assertIs(call.kwargs["stdout"], platform_keyboard.subprocess.DEVNULL)
+        for call in run.call_args_list:
+            self.assertTrue(call.kwargs["check"])
+            self.assertGreater(call.kwargs["timeout"], 0)
+            self.assertLessEqual(call.kwargs["timeout"], platform_keyboard.tuning.X11_CLIPBOARD_TIMEOUT_SEC)
 
     def test_x11_image_only_selection_is_distinct_from_empty_text(self):
-        backend = platform_keyboard._X11ClipboardBackend()
+        backend = self.x11_backend()
+        backend.open_display()
         png = backend._PNG + b"sample"
-        with (
-            patch("pyperclip.paste", return_value=""),
-            patch.object(backend, "_xclip", side_effect=[b"TARGETS\nimage/png\n", png, b""]),
-        ):
+        with patch.object(backend, "_xclip", side_effect=[
+            b"TARGETS\nimage/png\n", png, b"UTF8_STRING\n", b"",
+        ]) as xclip:
             self.assertEqual(backend.paste(), png)
             self.assertEqual(backend.paste(), "")
+            backend._display().get_selection_owner.return_value = 0
+            self.assertEqual(backend.paste(), "")
+        self.assertEqual([c.args[0] for c in xclip.call_args_list],
+                         ["TARGETS", "image/png", "TARGETS", "UTF8_STRING"])
 
     def test_x11_unrecognized_binary_or_changed_owner_aborts_before_overwrite(self):
-        backend = platform_keyboard._X11ClipboardBackend()
-        error = UnicodeDecodeError("utf-8", b"\xff", 0, 1, "invalid start byte")
+        backend = self.x11_backend()
         with (
             patch("platform_keyboard.ensure_runtime_supported"),
             patch("platform_keyboard._get_clipboard_backend", return_value=backend),
-            patch("pyperclip.paste", side_effect=[error, ""]),
-            patch.object(backend, "_xclip", side_effect=[b"image/png\n", b"text"]),
+            patch.object(backend, "_xclip", side_effect=[
+                b"UTF8_STRING", b"\xff", b"image/png", b"text", b"unknown", b"UTF8_STRING", b"old",
+            ]),
             patch.object(backend, "copy") as copy,
             patch("platform_keyboard.paste_from_clipboard") as paste,
         ):
-            for expected in (UnicodeDecodeError, RuntimeError):
+            for expected in (UnicodeDecodeError, RuntimeError, RuntimeError):
                 with self.assertRaises(expected):
                     platform_keyboard.type_text_at_cursor("新文字", restore_delay_sec=0)
+            backend._display().get_selection_owner.side_effect = [1, 2]
+            with self.assertRaisesRegex(RuntimeError, "所有者变化"):
+                platform_keyboard.type_text_at_cursor("新文字", restore_delay_sec=0)
         copy.assert_not_called()
         paste.assert_not_called()
 
     def test_x11_new_screenshot_taken_during_paste_wins(self):
-        # 末次读取出现新的截图时，不能把之前的文字重新写回用户剪贴板。
-        backend = platform_keyboard._X11ClipboardBackend()
-        error = UnicodeDecodeError("utf-8", backend._PNG, 0, 1, "invalid start byte")
+        backend = self.x11_backend()
         with (
             patch("platform_keyboard.ensure_runtime_supported"),
             patch("platform_keyboard._get_clipboard_backend", return_value=backend),
-            patch("pyperclip.paste", side_effect=["旧文字", "新文字", error]),
+            patch.object(backend, "_xclip", side_effect=[
+                b"STRING", b"old", b"UTF8_STRING", b"new", b"image/png", backend._PNG,
+            ]),
             patch.object(backend, "copy") as copy,
             patch("platform_keyboard.paste_from_clipboard"),
         ):
-            platform_keyboard.type_text_at_cursor("新文字", restore_delay_sec=0)
-        copy.assert_called_once_with("新文字")
+            platform_keyboard.type_text_at_cursor("new", restore_delay_sec=0)
+        copy.assert_called_once_with("new")
+
+    def test_x11_owner_copying_identical_text_wins_and_focus_change_cancels_paste(self):
+        for moved in (True, False):
+            backend = self.x11_backend()
+            display = backend._display()
+            # 先读到原窗口 1，写后校验窗口 2。用户另一次复制产生窗口 3，
+            # 此时连新窗口的内容都不应去请求。
+            display.get_selection_owner.side_effect = [1, 1, 2, 2, 3]
+            if moved:
+                display.get_input_focus.side_effect = [MagicMock(focus=i) for i in (1, 1, 1, 2)]
+            with (
+                patch("platform_keyboard.ensure_runtime_supported"),
+                patch("platform_keyboard._get_clipboard_backend", return_value=backend),
+                patch.object(backend, "_xclip", side_effect=[b"STRING", b"old", b"STRING", b"new"]) as read,
+                patch.object(backend, "copy") as copy,
+                patch("platform_keyboard.paste_from_clipboard") as paste,
+            ):
+                if moved:
+                    with self.assertRaises(InterruptedError):
+                        platform_keyboard.type_text_at_cursor("new", restore_delay_sec=0)
+                    paste.assert_not_called()
+                else:
+                    platform_keyboard.type_text_at_cursor("new", restore_delay_sec=0)
+                    paste.assert_called_once()
+            self.assertEqual(read.call_count, 4)
+            display.close.assert_called_once()
+            copy.assert_called_once_with("new")
+
+    def test_x11_unresponsive_format_can_use_other_text_representation(self):
+        backend = self.x11_backend()
+        backend.open_display()
+        formats = b"TARGETS\nUTF8_STRING\ntext/plain"
+        for name, replies, expected in (
+            ("UTF8_STRING", [formats], ["TARGETS", "UTF8_STRING", "TARGETS", "text/plain"]),
+            ("TARGETS", [], ["TARGETS", "UTF8_STRING"]),
+        ):
+            error = platform_keyboard.subprocess.TimeoutExpired(["xclip", "-target", name, "-out"], 1)
+            sequence = replies + [error] + replies + [b"old"]
+            with patch.object(backend, "_xclip", side_effect=sequence) as read, self.assertLogs(level="WARNING"):
+                self.assertEqual(backend.paste(), "old")
+            self.assertEqual([c.args[0] for c in read.call_args_list], expected)
+
+    def test_missing_xclip_never_falls_back_to_unbounded_read(self):
+        with (
+            patch("platform_keyboard.get_platform", return_value="linux"),
+            patch("platform_keyboard.is_wayland_session", return_value=False),
+            patch("platform_keyboard.shutil.which", return_value=None),
+            self.assertRaisesRegex(RuntimeError, "xclip"),
+        ):
+            platform_keyboard._get_clipboard_backend()
+
+    def test_x11_hung_read_retries_within_budget_and_only_pastes_once(self):
+        backend = self.x11_backend()
+        timeout = platform_keyboard.subprocess.TimeoutExpired(["xclip"], 1)
+        # 首次读文本卡住，第二次读到旧文本。写后校验和恢复各自拿到同一份新文字。
+        with (
+            patch("platform_keyboard.ensure_runtime_supported"),
+            patch("platform_keyboard._get_clipboard_backend", return_value=backend),
+            patch("platform_keyboard.tuning.X11_CLIPBOARD_TIMEOUT_SEC", 2.0),
+            patch("platform_keyboard.tuning.X11_CLIPBOARD_READ_ATTEMPTS", 2),
+            patch("platform_keyboard.time.monotonic", side_effect=[
+                0, 0, 0.1, 0.2, 1, 1.1, 1.2, 2, 2, 2, 2, 3, 3, 3, 3,
+            ]),
+            patch.object(backend, "_xclip", side_effect=[
+                b"UTF8_STRING", timeout, b"UTF8_STRING", b"old", b"",
+                b"UTF8_STRING", b"new", b"UTF8_STRING", b"new", b"",
+            ]) as xclip,
+            patch("platform_keyboard.paste_from_clipboard") as paste,
+            patch("platform_keyboard.press_enter") as enter,
+            self.assertLogs(level="WARNING"),
+        ):
+            platform_keyboard.type_text_at_cursor("new", True, 0, 0)
+        self.assertAlmostEqual(xclip.call_args_list[1].kwargs["timeout"], 0.8)
+        self.assertAlmostEqual(xclip.call_args_list[3].kwargs["timeout"], 0.8)
+        paste.assert_called_once()
+        enter.assert_called_once()
+
+    def test_x11_failed_write_is_never_retried_or_pasted(self):
+        backend = self.x11_backend()
+        for failure in (platform_keyboard.subprocess.TimeoutExpired("xclip", 1),
+                        platform_keyboard.subprocess.CalledProcessError(1, "xclip")):
+            with (
+                patch("platform_keyboard.ensure_runtime_supported"),
+                patch("platform_keyboard._get_clipboard_backend", return_value=backend),
+                patch.object(backend, "paste", return_value="old"),
+                patch("platform_keyboard.subprocess.run", side_effect=failure) as run,
+                patch("platform_keyboard.paste_from_clipboard") as paste,
+                patch("platform_keyboard.press_enter") as enter,
+                self.assertRaises(platform_keyboard.ClipboardUnavailable
+                                  if isinstance(failure, platform_keyboard.subprocess.TimeoutExpired)
+                                  else type(failure)),
+            ):
+                platform_keyboard.type_text_at_cursor("new", True, 0, 0)
+            run.assert_called_once()
+            paste.assert_not_called()
+            enter.assert_not_called()
 
     def test_press_enter_windows_prefers_sendinput(self):
         with patch("platform_keyboard.ensure_runtime_supported"):

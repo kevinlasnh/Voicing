@@ -23,7 +23,7 @@
 
 ## 下载安装
 
-安装一个手机端和一个桌面端。[查看 2.11.2 发布说明](https://github.com/kevinlasnh/Voicing/releases/tag/v2.11.2) · [最新版本校验值](https://github.com/kevinlasnh/Voicing/releases/latest/download/SHA256SUMS.txt)
+安装一个手机端和一个桌面端。[查看 2.11.3 发布说明](https://github.com/kevinlasnh/Voicing/releases/tag/v2.11.3) · [最新版本校验值](https://github.com/kevinlasnh/Voicing/releases/latest/download/SHA256SUMS.txt)
 
 | 设备 | 下载 | 使用条件 |
 | --- | --- | --- |
@@ -102,6 +102,7 @@ sequenceDiagram
 | 没有托盘图标 | 登录时选择 Ubuntu on Xorg，确认 GNOME 已启用托盘扩展。Wayland 会在启动时被拦截。 |
 | 扫码后仍未连接 | 确认两台设备可以互访，访客 Wi-Fi 可能隔离设备。检查防火墙是否允许可信局域网连接 TCP 9527，再点「刷新连接」。 |
 | 显示「同步关闭」 | 在电脑托盘勾选「同步输入」。等待连接时图标缓慢闪烁，连接稳定后常亮，暂停时变灰。 |
+| 两端都亮绿灯，连续几句都没粘贴 | 绿灯表示连接在线。Linux 桌面端请升级到 **2.11.3** 并重启。遇到剪贴板读取卡住时，程序会限时重试，后面的语音可以继续发送。若手机提示「剪贴板无响应」，在电脑复制一小段文字，核对光标和已有内容后重发草稿。 |
 | 手机上有字，电脑没有 | 先检查目标和电脑光标。部分输入法不会报告分段完成，核对后可按手机键盘的发送键。Linux 使用 Ctrl+V，许多终端使用 Ctrl+Shift+V，请先用普通编辑器测试。 |
 | 想撤销刚才的输入 | 「撤回上次输入」只把历史文字取回手机。要删除电脑上的文字，请在对应应用里撤销。 |
 

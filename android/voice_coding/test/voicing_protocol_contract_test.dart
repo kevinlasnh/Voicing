@@ -74,7 +74,7 @@ void main() {
       VoicingProtocol.textSendModeShadow,
       VoicingProtocol.textSendModeCommit,
     ]);
-    expect(optional['ack'], ['request_id', 'applied']);
+    expect(optional['ack'], ['request_id', 'applied', 'input_error']);
     expect(optional['sync_disabled'], ['request_id']);
     final ack = {'type': 'ack', 'clear_input': false};
     expect(VoicingProtocol.applied(ack, shadow: true), isTrue);
@@ -87,6 +87,33 @@ void main() {
         VoicingProtocol.applied({...ack, 'request_id': 12, 'applied': true},
             shadow: true),
         isTrue);
+  });
+
+  test('仅明确失败的编号回执能证明剪贴板在粘贴前不可用', () {
+    expect(contract['input_errors'],
+        [VoicingProtocol.inputErrorClipboardUnavailable]);
+    final failure = {
+      'type': 'ack',
+      'request_id': 12,
+      'applied': false,
+      'clear_input': false,
+      'input_error': 'clipboard_unavailable',
+    };
+    expect(VoicingProtocol.clipboardUnavailable(failure), isTrue);
+    for (final invalid in [
+      {...failure, 'type': 'sync_disabled'},
+      {...failure}..remove('request_id'),
+      {...failure, 'request_id': '12'},
+      {...failure, 'request_id': 0},
+      {...failure}..remove('applied'),
+      {...failure, 'applied': true},
+      {...failure}..remove('clear_input'),
+      {...failure, 'clear_input': true},
+      {...failure}..remove('input_error'),
+      {...failure, 'input_error': 'unknown'},
+    ]) {
+      expect(VoicingProtocol.clipboardUnavailable(invalid), isFalse);
+    }
   });
 
   test('server message types match contract', () {

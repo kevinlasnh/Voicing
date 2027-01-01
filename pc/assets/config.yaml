@@ -2,7 +2,8 @@
 # 文本注入
 AUTO_ENTER_SETTLE_DELAY_SEC: 0.35   # Enter 前等待目标应用消费 paste 的静默期
 TEXT_INPUT_RESTORE_DELAY_SEC: 0.1   # 恢复原剪贴板前的等待
-X11_CLIPBOARD_TIMEOUT_SEC: 3.0      # 截图来源进程无响应时，限制单次 X11 格式查询与读取
+X11_CLIPBOARD_TIMEOUT_SEC: 2.0      # 一次完整读取（含重试）或单次写入的上限，给手机的 15 秒回执留余量
+X11_CLIPBOARD_READ_ATTEMPTS: 2     # 读超时可以重新请求，写入、粘贴、回车都不重试
 # 网络接口快照：TTL 内所有调用方（Qt 定时器 + server 监听循环 + QR）共享一次枚举
 NETWORK_SNAPSHOT_TTL_SEC: 1.5
 NETWORK_SNAPSHOT_POLL_SEC: 0.5      # server 监听循环单次轮询间隔

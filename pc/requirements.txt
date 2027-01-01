@@ -1,6 +1,7 @@
 Pillow~=12.2.0
 websockets~=12.0
 pyautogui~=0.9.54
+python3-xlib==0.15; sys_platform == "linux"
 pyperclip~=1.11.0
 pyinstaller~=6.19.0
 # 2.11.0 的 Linux 成品解析到 5.15.13，首次创建 X11 窗口时读取 argv 崩溃。
