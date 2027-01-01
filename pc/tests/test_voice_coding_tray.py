@@ -209,7 +209,6 @@ class NativeMenuLazyCreationTests(unittest.TestCase):
             tray_icon.deleteLater()
 
     def test_lazy_menu_startup_toggle_uses_current_state(self):
-        import voice_coding
         tray_icon = self._make_tray_icon()
         try:
             with (

@@ -22,7 +22,6 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-import voice_coding
 import voicing_server
 import voicing_tuning
 
