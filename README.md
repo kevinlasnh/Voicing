@@ -23,7 +23,7 @@ Try saying “Change ‘Send’ to ‘Submit’” with the cursor in your codin
 
 ## Downloads
 
-Install the phone app and one desktop app. [2.11.1 release notes](https://github.com/kevinlasnh/Voicing/releases/tag/v2.11.1) · [Latest checksums](https://github.com/kevinlasnh/Voicing/releases/latest/download/SHA256SUMS.txt)
+Install the phone app and one desktop app. [2.11.2 release notes](https://github.com/kevinlasnh/Voicing/releases/tag/v2.11.2) · [Latest checksums](https://github.com/kevinlasnh/Voicing/releases/latest/download/SHA256SUMS.txt)
 
 | Device | Download | Requirements |
 | --- | --- | --- |
@@ -40,7 +40,7 @@ Install the phone app and one desktop app. [2.11.1 release notes](https://github
 The app’s controls are in Chinese. The labels below match the ones on screen.
 
 1. **Open the desktop tray.** Connect both devices to the same trusted LAN or hotspot. Launch Voicing, open its tray menu, check Sync input (同步输入) and select Show QR code (显示 QR 码).
-2. **Scan from Android.** Open More (更多功能操作) → Scan to connect (扫码连接) and allow camera access. Look for Connected (已连接) at the top and the target computer’s name below the text field.
+2. **Scan from Android.** Open More (更多功能操作) → Scan to connect (扫码连接) and allow camera access. Point the phone at the QR code. The four markers move to its corners and follow it as you move the phone. Look for Connected (已连接) at the top and the target computer’s name below the text field.
 3. **Try a blank document.** On the computer, click inside the document. On the phone, tap the text field, tap the **keyboard microphone** (语音), say “Meet tomorrow at three” and stop voice typing. The sentence should appear at the desktop cursor automatically.
 4. **Switch to your daily app.** Focus a chat box or editor before speaking. The phone saves the pairing and tries to reconnect next time. If you switch windows mid-sentence, later words will follow the focus.
 
@@ -100,7 +100,7 @@ sequenceDiagram
 
 | Symptom | What to check |
 | --- | --- |
-| Opening the QR window closes the Linux app | Upgrade to **2.11.1** and restart the tray app. If the window says it is waiting for a network, it will refresh when a listener is available. |
+| Opening the QR window closes the Linux app | Upgrade to **2.11.1 or later** and restart the tray app. If the window says it is waiting for a network, it will refresh when a listener is available. |
 | No Linux tray icon | Choose Ubuntu on Xorg at login and enable GNOME tray support. Voicing stops at startup on Wayland. |
 | Scan succeeds but the phone stays disconnected | Check that the devices can reach each other. Guest Wi-Fi may isolate clients. Check firewall access to TCP 9527 on the trusted LAN, then tap Refresh (刷新连接). |
 | Sync off (同步关闭) | Check Sync input (同步输入) in the tray. The icon pulses while waiting, stays lit when connected and turns gray when paused. |

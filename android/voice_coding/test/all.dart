@@ -7,6 +7,7 @@ import 'device_link_test.dart' as device_link;
 import 'device_name_test.dart' as device_name;
 import 'main_page_test.dart' as main_page;
 import 'menu_cell_test.dart' as menu_cell;
+import 'qr_scanner_test.dart' as qr_scanner;
 import 'saved_server_test.dart' as saved_server;
 import 'server_address_book_test.dart' as server_address_book;
 import 'text_delivery_test.dart' as text_delivery;
@@ -26,6 +27,7 @@ void main() {
   group('device_name', device_name.main);
   group('main_page', main_page.main);
   group('menu_cell', menu_cell.main);
+  group('qr_scanner', qr_scanner.main);
   group('saved_server', saved_server.main);
   group('server_address_book', server_address_book.main);
   group('text_delivery', text_delivery.main);

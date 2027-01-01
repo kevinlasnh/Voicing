@@ -4,14 +4,19 @@ import 'package:yaml/yaml.dart';
 /// 启动时校验一次随包配置，之后以不可变参数传给输入、扫描和日志层。
 /// 缺少键时给出完整来源，避免源码与发布包使用不同的隐式默认值。
 class AppSettings {
-  const AppSettings._(
-      this.shadowQuiet,
-      this.historyLimit,
-      this.receiptTimeout,
-      this.qrKeyboardDelay,
-      this.qrSettle,
-      this.qrErrorInterval,
-      this.logLimitBytes);
+  const AppSettings._({
+    required this.shadowQuiet,
+    required this.historyLimit,
+    required this.receiptTimeout,
+    required this.qrKeyboardDelay,
+    required this.qrSettle,
+    required this.qrIdlePeriod,
+    required this.qrLock,
+    required this.qrTracking,
+    required this.qrResultColor,
+    required this.qrErrorInterval,
+    required this.logLimitBytes,
+  });
 
   static const asset = 'assets/config.yaml';
   final Duration shadowQuiet;
@@ -19,6 +24,10 @@ class AppSettings {
   final Duration receiptTimeout;
   final Duration qrKeyboardDelay;
   final Duration qrSettle;
+  final Duration qrIdlePeriod;
+  final Duration qrLock;
+  final Duration qrTracking;
+  final Duration qrResultColor;
   final Duration qrErrorInterval;
   final int logLimitBytes;
 
@@ -34,13 +43,17 @@ class AppSettings {
 
     Duration ms(String key) => Duration(milliseconds: positive(key));
     return AppSettings._(
-      ms('shadow_quiet_ms'),
-      positive('history_limit'),
-      ms('receipt_timeout_ms'),
-      ms('qr_keyboard_delay_ms'),
-      ms('qr_settle_ms'),
-      ms('qr_error_interval_ms'),
-      positive('log_limit_bytes'),
+      shadowQuiet: ms('shadow_quiet_ms'),
+      historyLimit: positive('history_limit'),
+      receiptTimeout: ms('receipt_timeout_ms'),
+      qrKeyboardDelay: ms('qr_keyboard_delay_ms'),
+      qrSettle: ms('qr_settle_ms'),
+      qrIdlePeriod: ms('qr_idle_period_ms'),
+      qrLock: ms('qr_lock_ms'),
+      qrTracking: ms('qr_tracking_ms'),
+      qrResultColor: ms('qr_result_color_ms'),
+      qrErrorInterval: ms('qr_error_interval_ms'),
+      logLimitBytes: positive('log_limit_bytes'),
     );
   }
 

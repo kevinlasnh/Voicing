@@ -15,6 +15,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [2.11.2] - 2027-01-01
+
+### Android
+
+- Restored the four corner markers when scanning a desktop QR code. They move from the center to the code and follow it as you tilt or move the phone. With reduced motion enabled, the markers snap into place.
+- Fixed the centered frame on Android when the scanner supplied corner points without image dimensions. The app now uses the camera output size and the same crop as the preview, without requesting image bytes.
+- Repeated detections track the same computer and start pairing only once. Install Android build 28 over the existing app. Desktop 2.11.1 and existing pairings remain compatible. The desktop package only changes its version number.
+
+### Android 手机端
+
+- 恢复扫码时的四角吸附。识别电脑上的二维码后，四个角标从中央移动到码的四角，随手机移动和倾斜。开启「减少动态效果」时直接贴合。
+- 修复 Android 返回角点但未附带画面尺寸时，扫码框停在中央的问题。此时按相机输出尺寸和预览的裁剪方式换算位置，无需传回整张照片。
+- 连续识别时只跟随同一台电脑，配对仅发起一次。手机覆盖安装构建号 28 的 APK 即可，原有配对继续有效。电脑端只同步版本号，可继续使用 2.11.1。
+
+---
+
 ## [2.11.1] - 2027-01-01
 
 ### Linux desktop

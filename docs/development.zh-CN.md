@@ -19,6 +19,7 @@ Android 输入法（IME）通过 [InputConnection](https://developer.android.com
 | 阶段 | 从哪里读 | 要验证什么 |
 | --- | --- | --- |
 | 电脑准备配对 | [监听池](../pc/voicing_server.py) · [二维码窗口](../pc/qr_dialog.py) | 仅发布成功监听的地址。暂无地址时显示等待提示。窗口可见期间每 5 秒重查。 |
+| 手机跟踪二维码 | [扫码界面](../android/voice_coding/lib/qr_scanner.dart) · [相机事件测试](../android/voice_coding/test/qr_scanner_test.dart) | Android 可能只返回角点，缺少帧尺寸。此时取相机输出尺寸，按预览的 `BoxFit.cover` 居中裁剪映射。后续帧只更新同一设备的角标，配对只发起一次。 |
 | 手机保存电脑 | [二维码解析](../android/voice_coding/lib/pairing.dart) · [设备存储](../android/voice_coding/lib/saved_server.dart) | 用 `device_id` 识别同一台电脑。重扫合并地址和网络记录，保留本地备注。 |
 | 选择可用连接 | [连接协调](../android/voice_coding/lib/voicing_connection_controller.dart) · [候选竞速](../android/voice_coding/lib/connection_race.dart) · [原生网络](../android/voice_coding/android/app/src/main/kotlin/com/voicecoding/app/NativeSockets.kt) | 每台电脑独立探测、心跳和重连。局域网优先 Wi-Fi，Tailscale 候选走系统路由。探测与正式连接都核对已知设备标识。 |
 | 发送给选中电脑 | [编辑和回执](../android/voice_coding/lib/text_delivery.dart) | 输入法从 composing 变为已确认时，发送新增后缀。光标移动本身不会触发发送。 |

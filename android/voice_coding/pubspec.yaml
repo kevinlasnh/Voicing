@@ -1,7 +1,7 @@
 name: voicing
 description: "Voicing - Phone to PC voice bridge"
 publish_to: 'none'
-version: 2.11.1+27
+version: 2.11.2+28
 
 environment:
   sdk: ^3.5.4

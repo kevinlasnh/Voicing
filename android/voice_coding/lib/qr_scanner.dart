@@ -1,13 +1,18 @@
 import 'dart:async';
 import 'dart:math' show max, min, pi, sin;
 
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 
+import 'app_logger.dart';
 import 'app_settings.dart';
 import 'app_theme.dart';
 import 'pairing.dart';
 import 'voicing_connection_controller.dart';
+
+// 保留相机坐标，旋转或分屏改变取景区比例时按新的裁剪范围重算四个顶点。
+typedef _QrFrame = ({Size size, List<Offset> corners});
 
 /// 一次打开相机对应一个扫描会话。退出后待锁定的结果与定时器一起释放，
 /// 上次拍到的码不能在下次开相机时发起配对。
@@ -29,17 +34,56 @@ class PairingScanner extends StatefulWidget {
 
 class _PairingScannerState extends State<PairingScanner>
     with WidgetsBindingObserver {
+  // Android 插件全局只有一份相机纹理。快速关闭、重开或弹权限框时，
+  // 等上次启动和释放完成再打开，避免旧会话的 stop 关掉新预览。
+  static Future<void>? _cameraQueue;
+  late final MobileScannerController _camera;
+  late final StreamSubscription<BarcodeCapture> _captures;
   Size _scannerSize = Size.zero;
   Timer? _settle;
   Timer? _errorCooldown;
-  ({Size size, List<Offset> corners, PairingCode code})? _pending;
-  bool _foreground = true;
+  final _frame = ValueNotifier<_QrFrame?>(null);
+  PairingCode? _target;
+  late bool _foreground;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    _waitForFocus();
+    _foreground =
+        WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
+    _camera = MobileScannerController(
+      autoStart: false,
+      formats: const [BarcodeFormat.qrCode],
+      detectionTimeoutMs: widget.settings.qrTracking.inMilliseconds,
+    );
+    _captures = _camera.barcodes.listen(_onQrDetected);
+    if (_foreground) {
+      _syncCamera();
+      _waitForFocus();
+    }
+  }
+
+  void _syncCamera({bool close = false}) {
+    final start = _foreground && !close;
+    final operation = (_cameraQueue ?? Future<void>.value()).then((_) async {
+      if (start) {
+        if (mounted && _foreground) await _camera.start();
+      } else {
+        try {
+          await _camera.stop();
+        } finally {
+          if (close) await _camera.dispose();
+        }
+      }
+    }).catchError((Object error, StackTrace stack) {
+      // 清理失败也要让后续扫码会话能打开，日志不含图像或配对内容。
+      AppLogger.error('扫码相机状态切换失败', error: error, stackTrace: stack);
+    });
+    _cameraQueue = operation;
+    operation.whenComplete(() {
+      if (identical(operation, _cameraQueue)) _cameraQueue = null;
+    });
   }
 
   void _waitForFocus() {
@@ -52,9 +96,15 @@ class _PairingScannerState extends State<PairingScanner>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    _foreground = state == AppLifecycleState.resumed;
+    final resumed = state == AppLifecycleState.resumed;
+    if (_foreground == resumed) return;
+    _foreground = resumed;
+    _syncCamera();
     // 锁屏期间停止消费旧画面。恢复后重新等待对焦，防止离屏启动配对。
-    _pending = null;
+    if (widget.controller.lastQrCorners == null) {
+      _target = null;
+      _frame.value = null;
+    }
     _settle?.cancel();
     if (_foreground) _waitForFocus();
   }
@@ -64,14 +114,14 @@ class _PairingScannerState extends State<PairingScanner>
     WidgetsBinding.instance.removeObserver(this);
     _settle?.cancel();
     _errorCooldown?.cancel();
+    unawaited(_captures.cancel());
+    _frame.dispose();
+    _syncCamera(close: true);
     super.dispose();
   }
 
   void _onQrDetected(BarcodeCapture capture) {
-    if (!mounted ||
-        !_foreground ||
-        !widget.controller.qrScanMode ||
-        widget.controller.lastQrCorners != null) {
+    if (!mounted || !_foreground || !widget.controller.qrScanMode) {
       return;
     }
     String? error;
@@ -81,14 +131,23 @@ class _PairingScannerState extends State<PairingScanner>
       try {
         // 一帧可能含多个二维码，先找有效配对码，不能让左上角的无关码抢走焦点。
         final code = PairingCode.parse(raw);
-        _pending = (size: capture.size, corners: barcode.corners, code: code);
-        if (_settle == null) _consumePending();
+        // 从第一次有效识别起就显示吸附，后续帧只跟随该电脑。即使探测已开始，
+        // 仍可移动四个角；禁止再次发起配对或被同框的另一台电脑抢走目标。
+        if (_target != null &&
+            _target!.server.deviceId != code.server.deviceId) {
+          continue;
+        }
+        _target ??= code;
+        _trackCorners(capture.size, barcode.corners);
+        if (_settle == null && widget.controller.lastQrCorners == null) {
+          _consumePending();
+        }
         return;
       } on FormatException catch (e) {
         error ??= e.message;
       }
     }
-    if (error == null || _errorCooldown != null || _pending != null) return;
+    if (error == null || _errorCooldown != null || _target != null) return;
     final interval = widget.settings.qrErrorInterval;
     _errorCooldown = Timer(interval, () => _errorCooldown = null);
     ScaffoldMessenger.of(context)
@@ -96,9 +155,25 @@ class _PairingScannerState extends State<PairingScanner>
       ..showSnackBar(SnackBar(content: Text(error), duration: interval));
   }
 
+  void _trackCorners(Size size, List<Offset> corners) {
+    // 识别偶尔只返回内容或缺角时保留最后一个完整轮廓，避免闪回中央。
+    if (corners.length != 4 ||
+        corners.any((p) => !p.isFinite) ||
+        corners.toSet().length != 4) {
+      return;
+    }
+    final previous = _frame.value;
+    if (previous?.size == size && listEquals(previous?.corners, corners)) {
+      return;
+    }
+    if (previous == null) {
+      AppLogger.info('扫码四角锁定：坐标来源=${size.isEmpty ? "相机" : "识别帧"}');
+    }
+    _frame.value = (size: size, corners: corners);
+  }
+
   void _consumePending() {
-    final pending = _pending;
-    _pending = null;
+    final pending = _target;
     if (!mounted ||
         !_foreground ||
         pending == null ||
@@ -106,15 +181,13 @@ class _PairingScannerState extends State<PairingScanner>
         widget.controller.lastQrCorners != null) {
       return;
     }
-    final offsets = _mapBarcodeCornersToScanner(
-          pending.corners,
-          captureSize: pending.size,
-        ) ??
+    // 控制器只保存发起配对时的快照。移动时直接重绘扫码层，无需刷新整页。
+    final offsets = _mapBarcodeCornersToScanner(_frame.value) ??
         _centerFrameCorners(_scannerSize, _QrScanOverlay.defaultSize);
     if (_errorCooldown != null) {
       ScaffoldMessenger.of(context).removeCurrentSnackBar();
     }
-    widget.controller.pairCode(pending.code, offsets);
+    widget.controller.pairCode(pending, offsets);
   }
 
   @override
@@ -123,10 +196,11 @@ class _PairingScannerState extends State<PairingScanner>
     return ClipRRect(
       borderRadius: BorderRadius.circular(18),
       child: Stack(fit: StackFit.expand, children: [
-        // 由插件自有控制器管理恢复、相机停止和监听注销。错误页没有取景框，
+        // 订阅和生命周期由本会话统一管理。错误页没有取景框，
         // 手动输入按钮不会被角标遮住或拦截点击。
         MobileScanner(
-          onDetect: _onQrDetected,
+          controller: _camera,
+          fit: BoxFit.cover,
           errorBuilder: (_, error, __) => _buildQrScannerError(error),
           overlayBuilder: (context, constraints) {
             _scannerSize = constraints.biggest;
@@ -134,14 +208,19 @@ class _PairingScannerState extends State<PairingScanner>
               child: Stack(fit: StackFit.expand, children: [
                 if (controller.lastQrCorners != null)
                   const ColoredBox(color: AppColors.cameraSuccessScrim),
-                _QrScanOverlay(
-                  targetCorners: controller.lastQrCorners,
-                  scannerSize: _scannerSize,
-                  result: controller.qrPairingFailed
-                      ? _QrScanResult.failure
-                      : controller.qrPairingSucceeded
-                          ? _QrScanResult.success
-                          : _QrScanResult.none,
+                ValueListenableBuilder(
+                  valueListenable: _frame,
+                  builder: (_, frame, __) => _QrScanOverlay(
+                    targetCorners: _mapBarcodeCornersToScanner(frame) ??
+                        controller.lastQrCorners,
+                    scannerSize: _scannerSize,
+                    settings: widget.settings,
+                    result: controller.qrPairingFailed
+                        ? _QrScanResult.failure
+                        : controller.qrPairingSucceeded
+                            ? _QrScanResult.success
+                            : _QrScanResult.none,
+                  ),
                 ),
               ]),
             );
@@ -203,20 +282,16 @@ class _PairingScannerState extends State<PairingScanner>
     );
   }
 
-  List<Offset>? _mapBarcodeCornersToScanner(
-    List<Offset> corners, {
-    required Size captureSize,
-  }) {
-    if (corners.length != 4 || _scannerSize.isEmpty) {
-      return null;
-    }
+  List<Offset>? _mapBarcodeCornersToScanner(_QrFrame? frame) {
+    if (frame == null || _scannerSize.isEmpty) return null;
 
-    final sourceSize = captureSize;
-    if (sourceSize.isEmpty ||
-        !sourceSize.isFinite ||
-        corners.any((p) => !p.isFinite)) {
-      return null;
-    }
+    // mobile_scanner 5.2.3 在 Android 默认不回传整张 PNG，事件尺寸是
+    // Size.zero，但角点仍是相机坐标。使用预览采用的输出尺寸和居中裁剪，
+    // 无需为了定位每帧编码、传输照片。事件自身带尺寸时优先使用该帧尺寸。
+    final sourceSize = frame.size.isEmpty || !frame.size.isFinite
+        ? _camera.value.size
+        : frame.size;
+    if (sourceSize.isEmpty || !sourceSize.isFinite) return null;
 
     final scale = max(
       _scannerSize.width / sourceSize.width,
@@ -227,7 +302,7 @@ class _PairingScannerState extends State<PairingScanner>
     final dx = (_scannerSize.width - fittedWidth) / 2;
     final dy = (_scannerSize.height - fittedHeight) / 2;
 
-    return corners.map((corner) {
+    return frame.corners.map((corner) {
       final x = (corner.dx * scale + dx).clamp(
         0.0,
         _scannerSize.width,
@@ -269,6 +344,7 @@ class _QrScanOverlay extends StatefulWidget {
   const _QrScanOverlay({
     required this.targetCorners,
     required this.scannerSize,
+    required this.settings,
     required this.result,
   });
 
@@ -276,6 +352,7 @@ class _QrScanOverlay extends StatefulWidget {
 
   final List<Offset>? targetCorners;
   final Size scannerSize;
+  final AppSettings settings;
   final _QrScanResult result;
 
   @override
@@ -284,16 +361,29 @@ class _QrScanOverlay extends StatefulWidget {
 
 class _QrScanOverlayState extends State<_QrScanOverlay>
     with TickerProviderStateMixin {
-  static const Duration _lockDuration = Duration(milliseconds: 680);
-  static const Duration _resultColorDuration = Duration(milliseconds: 520);
-
-  late final AnimationController _ctrl;
-  late final AnimationController _resultCtrl;
-  late List<Offset> _fromCorners;
-  late List<Offset> _toCorners;
-  List<Offset>? _lastTargetCorners;
-  bool _locked = false;
+  // 两段运动各走自己的时钟。识别结果比首次吸附动画来得快，若每帧
+  // 都把吸附进度归零，手持轻微抖动就会让四个角始终停在中央附近。
+  late final AnimationController _lock;
+  late final AnimationController _follow;
+  late final AnimationController _result;
+  late List<Offset> _origin;
+  late List<Offset> _previous;
+  List<Offset>? _destination;
   bool _reduceMotion = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _lock = AnimationController(vsync: this);
+    _follow =
+        AnimationController(vsync: this, duration: widget.settings.qrTracking);
+    _result = AnimationController(
+      vsync: this,
+      duration: widget.settings.qrResultColor,
+    );
+    _syncTarget();
+    _syncResult();
+  }
 
   @override
   void didChangeDependencies() {
@@ -302,113 +392,98 @@ class _QrScanOverlayState extends State<_QrScanOverlay>
     if (_reduceMotion == reduceMotion) return;
     _reduceMotion = reduceMotion;
     if (reduceMotion) {
-      _ctrl.stop();
-      _ctrl.value = _locked ? 1 : 0;
-    } else if (!_locked) {
-      _ctrl.repeat();
+      _lock.value = _destination == null ? 0 : 1;
+      _follow.value = 1;
+      _result.value = widget.result == _QrScanResult.none ? 0 : 1;
+    } else if (_destination == null) {
+      _lock.repeat();
     }
-  }
-
-  _QrScanResult _lastResult = _QrScanResult.none;
-
-  @override
-  void initState() {
-    super.initState();
-    _fromCorners = _idleCorners(widget.scannerSize, 0);
-    _toCorners = _fromCorners;
-    _ctrl = AnimationController(
-      duration: _lockDuration,
-      vsync: this,
-    )..repeat();
-    _resultCtrl = AnimationController(
-      duration: _resultColorDuration,
-      vsync: this,
-    );
-    _syncTarget(initial: true);
-    _syncResult(initial: true);
   }
 
   @override
   void didUpdateWidget(covariant _QrScanOverlay oldWidget) {
     super.didUpdateWidget(oldWidget);
-    _syncTarget(initial: widget.scannerSize != oldWidget.scannerSize);
-    _syncResult();
+    _syncTarget(resized: widget.scannerSize != oldWidget.scannerSize);
+    if (widget.result != oldWidget.result) _syncResult();
   }
 
   @override
   void dispose() {
-    _ctrl.dispose();
-    _resultCtrl.dispose();
+    _lock.dispose();
+    _follow.dispose();
+    _result.dispose();
     super.dispose();
   }
 
-  void _syncTarget({bool initial = false}) {
-    if (widget.targetCorners == null) {
-      if (_locked || initial) {
-        _locked = false;
-        _lastTargetCorners = null;
-        _lastResult = _QrScanResult.none;
-        _resultCtrl.reset();
-        _fromCorners = _idleCorners(widget.scannerSize, _ctrl.value);
-        _toCorners = _fromCorners;
-        _ctrl.duration = const Duration(milliseconds: 2000);
-        if (!_reduceMotion) _ctrl.repeat();
+  List<Offset> get _trackingCorners =>
+      _interpolateCorners(_previous, _destination!, _follow.value);
+
+  void _syncTarget({bool resized = false}) {
+    final target = widget.targetCorners;
+    if (target == null) {
+      if (_destination == null && _lock.isAnimating) return;
+      _destination = null;
+      _follow.stop();
+      _lock.duration = widget.settings.qrIdlePeriod;
+      if (!_reduceMotion) _lock.repeat();
+      return;
+    }
+
+    final next = _normalizedCorners(target, widget.scannerSize);
+    if (_destination == null) {
+      _origin = _idleCorners(widget.scannerSize, _lock.value);
+      _previous = next;
+      _destination = next;
+      _follow.value = 1;
+      _lock.duration = widget.settings.qrLock;
+      if (_reduceMotion) {
+        _lock.value = 1;
+      } else {
+        _lock.forward(from: 0);
       }
       return;
     }
 
-    if (_lastTargetCorners == widget.targetCorners && !initial) {
-      return;
-    }
-
-    _fromCorners = _locked
-        ? _interpolateCorners(_fromCorners, _toCorners, _ctrl.value)
-        : _idleCorners(widget.scannerSize, _ctrl.value);
-    _toCorners = _normalizedCorners(widget.targetCorners!, widget.scannerSize);
-    _lastTargetCorners = widget.targetCorners;
-    _locked = true;
-    _ctrl.duration = _lockDuration;
-    if (_reduceMotion) {
-      _ctrl.value = 1;
+    // 分屏改变布局时，原位置属于旧坐标系，不从旧屏幕的角点做插值。
+    // 普通帧则从这一刻实际显示的目标出发，连续更新也不会跳回上一帧。
+    if (!resized && listEquals(_destination, next)) return;
+    _previous = _trackingCorners;
+    _destination = next;
+    if (_reduceMotion || resized) {
+      _lock.value = 1;
+      _follow.value = 1;
     } else {
-      _ctrl.forward(from: 0);
+      _follow.forward(from: 0);
     }
   }
 
-  void _syncResult({bool initial = false}) {
-    if (_lastResult == widget.result && !initial) {
-      return;
-    }
-
-    _lastResult = widget.result;
+  void _syncResult() {
     if (widget.result == _QrScanResult.none) {
-      _resultCtrl.reset();
-      return;
+      _result.reset();
+    } else if (_reduceMotion) {
+      _result.value = 1;
+    } else {
+      _result.forward(from: 0);
     }
-
-    _resultCtrl.forward(from: 0);
   }
 
   @override
   Widget build(BuildContext context) {
     return RepaintBoundary(
       child: AnimatedBuilder(
-        animation: Listenable.merge([_ctrl, _resultCtrl]),
+        animation: Listenable.merge([_lock, _follow, _result]),
         builder: (context, _) {
-          final progress = _locked
-              ? Curves.easeInOutCubicEmphasized.transform(_ctrl.value)
-              : 0.0;
-          final resultProgress =
-              Curves.easeInOutCubic.transform(_resultCtrl.value);
+          final locked = _destination != null;
+          final corners = locked
+              ? _interpolateCorners(_origin, _trackingCorners,
+                  Curves.easeInOutCubicEmphasized.transform(_lock.value))
+              : _idleCorners(widget.scannerSize, _lock.value);
           return CustomPaint(
             painter: _QrScanOverlayPainter(
-              fromCorners: _fromCorners,
-              toCorners: _toCorners,
-              idleCorners: _idleCorners(widget.scannerSize, _ctrl.value),
-              progress: progress,
-              locked: _locked,
+              corners: corners,
+              locked: locked,
               result: widget.result,
-              resultProgress: resultProgress,
+              resultProgress: Curves.easeInOutCubic.transform(_result.value),
             ),
           );
         },
@@ -450,7 +525,7 @@ List<Offset> _interpolateCorners(
   List<Offset> to,
   double progress,
 ) {
-  if (from.length != 4 || to.length != 4) {
+  if (progress == 1 || from.length != 4 || to.length != 4) {
     return to;
   }
 
@@ -491,28 +566,19 @@ enum _QrScanResult { none, success, failure }
 
 class _QrScanOverlayPainter extends CustomPainter {
   _QrScanOverlayPainter({
-    required this.fromCorners,
-    required this.toCorners,
-    required this.idleCorners,
-    required this.progress,
+    required this.corners,
     required this.locked,
     required this.result,
     required this.resultProgress,
   });
 
-  final List<Offset> fromCorners;
-  final List<Offset> toCorners;
-  final List<Offset> idleCorners;
-  final double progress;
+  final List<Offset> corners;
   final bool locked;
   final _QrScanResult result;
   final double resultProgress;
 
   @override
   void paint(Canvas canvas, Size size) {
-    final corners = locked
-        ? _interpolateCorners(fromCorners, toCorners, progress)
-        : idleCorners;
     if (corners.length != 4) {
       return;
     }
@@ -582,12 +648,9 @@ class _QrScanOverlayPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _QrScanOverlayPainter oldDelegate) {
-    return oldDelegate.progress != progress ||
-        oldDelegate.locked != locked ||
+    return oldDelegate.locked != locked ||
         oldDelegate.result != result ||
         oldDelegate.resultProgress != resultProgress ||
-        oldDelegate.fromCorners != fromCorners ||
-        oldDelegate.toCorners != toCorners ||
-        oldDelegate.idleCorners != idleCorners;
+        !listEquals(oldDelegate.corners, corners);
   }
 }

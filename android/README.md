@@ -2,12 +2,14 @@
 
 **English** · [简体中文](README.zh-CN.md)　|　[Project home](../README.md) · [Download APK](https://github.com/kevinlasnh/Voicing/releases/latest/download/voicing.apk) · [Build and test](../docs/development.md#android)
 
-Android **2.11.1+27**. After pairing, **start voice typing on your phone’s keyboard, speak and stop**. Voicing automatically pastes the confirmed words at the desktop cursor.
+Android **2.11.2+28**. After pairing, **start voice typing on your phone’s keyboard, speak and stop**. Voicing automatically pastes the confirmed words at the desktop cursor.
+
+Upgrading from 2.11.1? Install the new APK over your current app to restore QR tracking. You can keep your desktop app and existing pairings.
 
 ## Pair and try one sentence
 
 1. [Install the desktop app](../README.md#downloads) and put both devices on the same trusted LAN. Open Show QR code (显示 QR 码) in the desktop tray.
-2. On Android, tap More (更多功能操作) → Scan to connect (扫码连接). Allow camera access and scan the code. If the camera is unavailable, use Enter IP manually (手动输入 IP) on the scanner screen and enter the computer’s LAN IPv4 address.
+2. On Android, tap More (更多功能操作) → Scan to connect (扫码连接). Allow camera access and point the camera at the QR code. The four markers follow the code as you move the phone. They turn green when pairing succeeds. If the camera is unavailable, use Enter IP manually (手动输入 IP) on the scanner screen and enter the computer’s LAN IPv4 address.
 3. Look for Connected (已连接) at the top. The line below the text field reads 语音自动发送至 Desktop, with your computer’s name in place of `Desktop`.
 4. Click in a blank document on the computer. Tap the text field on the phone. Tap Voice (语音) in the middle of the keyboard toolbar, say “Meet tomorrow at three” and stop dictating. Leave the Send key at the bottom right alone.
 
