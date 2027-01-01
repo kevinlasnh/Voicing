@@ -819,3 +819,13 @@
 - 同一身份和地址重扫不再拆除正常会话，清空草稿隔离上一句的迟到失败。模拟重启、备注清空、设备身份补齐、改名时删除再添加、写盘失败和并发更新均有覆盖。
 - 隔离 Xvfb 的 Qt 输入框与两个 WebSocket 客户端实测通过。验证了中文、表情、语音分段、单次回车、旧版/带号回执、暂停同步广播、剪贴板恢复、断开清理与网页来源限制。只使用临时回环端口和虚拟桌面。
 - 桌面仍使用可信网络内的明文 WebSocket。核对目标身份与限制网页 Origin 不构成客户端认证。旧端不提供分段执行结果，建议双端一起升级。Android 实机相机、输入法及特定 ROM 的表现仍待真机核验。
+
+## 2027-01-01 11:35:56 +0800 — v2.11.0 发布证据与部署复核
+
+- [构建 53082362566](https://github.com/kevinlasnh/Voicing/actions/runs/53082362566) 结论 success，Prepare、Linux、Android、Publish 通过，手动发布按设计跳过 Windows。CI 的 Python 162、Flutter 137 项用例全部通过，Flutter analyze 无问题。成品检查记录为 2.11.0+26，配置与全部 11 个 MaterialIcons 字形通过。负向验证可拦截漏字及旧版本号。运行器对部分现有 Action 的 Node 20 声明有弃用提示，本次以 Node 24 成功执行。
+- [Release v2.11.0](https://github.com/kevinlasnh/Voicing/releases/tag/v2.11.0) 已正式发布，标签指向 0c471a8db6e4ad21f56928d83ef012f293af5ed3，正文双语齐全。核对流水线生成的三条校验值及清单本身摘要，均与 GitHub 资产元数据一致。未下载发布 APK。
+- voicing.apk 32,907,955 B，SHA-256 0b03d8d81677d493af53c715520611b0d38ac00f9b87665750f1143738469db8。
+- voicing-linux-amd64.deb 76,756,062 B，SHA-256 774d7da98dbc56d394fb01cd8526c4973840c3f4b69562d58120119df33e1b5b。
+- voicing-linux-x86_64 77,773,472 B，SHA-256 49fa2f3c53c3a7f3f9167eb45c50f8f54d5dbf0e85edeb9741de2d1caea5009d。与 DEB 中的二进制、安装文件和实际进程文件均一致。
+- SHA256SUMS.txt 255 B，SHA-256 7d36d1dba803162a825bab0874afb3fa0559032a6206146dcacef0d6265077fa。
+- 隔离 D-Bus 托盘菜单实测等待亮暗交替、暂停灰度、勾选回读、自启写入/关闭与退出。线上桌面复查只查询设置并用心跳连接测试。测试用二维码的 1、2、3 地址样例均被 ZXing 和 ZBar 完整解码，离线时无可识别二维码。OpenCV 4.6 对三地址中文名样例有一次未能解出，尚未在手机相机上核验。
