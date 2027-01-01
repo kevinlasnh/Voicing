@@ -63,6 +63,8 @@ git clone https://github.com/kevinlasnh/Voicing.git "$HOME/Projects/Voicing"
 
 Linux 使用 Ubuntu 22.04+ GNOME X11、托盘扩展和 `xclip`。macOS 需为运行应用的进程授予辅助功能权限。
 
+独立程序和源码运行还需安装[构建配置](../.github/workflows/release.yml)中 `X11_RUNTIME_PACKAGES` 列出的运行库，包括 `libxcb-icccm4`、`libxcb-keysyms1`、`libxcb-shape0` 和 `libxcb-xinerama0`。DEB 已声明这些依赖。
+
 ```bash
 cd "$HOME/Projects/Voicing" && python3.12 -m venv .venv
 cd "$HOME/Projects/Voicing/pc" && ../.venv/bin/python -m pip install -r requirements.txt

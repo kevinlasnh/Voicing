@@ -63,6 +63,8 @@ git clone https://github.com/kevinlasnh/Voicing.git "$HOME/Projects/Voicing"
 
 On Linux, use Ubuntu 22.04+ with GNOME on X11, tray support and `xclip`. On macOS grant Accessibility permission to the process running the app.
 
+For the standalone binary or source, install the libraries in `X11_RUNTIME_PACKAGES` in the [build configuration](../.github/workflows/release.yml), including `libxcb-icccm4`, `libxcb-keysyms1`, `libxcb-shape0` and `libxcb-xinerama0`. The DEB declares these dependencies.
+
 ```bash
 cd "$HOME/Projects/Voicing" && python3.12 -m venv .venv
 cd "$HOME/Projects/Voicing/pc" && ../.venv/bin/python -m pip install -r requirements.txt

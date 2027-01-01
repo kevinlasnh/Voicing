@@ -174,6 +174,36 @@ void main() {
     expect(c.lastSentText, 'hi');
   });
 
+  scenario('已连接时粘贴失败后可直接重发，不遮挡目标或强制重连', (tester, c, socket) async {
+    compose(c.textController, '重试这句');
+    socket.confirm(0, applied: false);
+    await tester.pump();
+    expect(c.status, ConnectionStatus.connected);
+    expect(socket.closed, isFalse);
+    expect(c.deliveryFeedback, isNull);
+    expect(c.textController.text, '重试这句');
+    await c.sendText();
+    expect(socket.sent(1)['content'], '重试这句');
+    socket.confirm(1);
+    await tester.pump();
+    expect(c.textController.text, isEmpty);
+    expect(socket.sentMessages, hasLength(2));
+  });
+
+  scenario('上一笔未确认时新语音立即发送，旧失败不打断新语音', (tester, c, socket) async {
+    c.textController.text = '上一笔';
+    await c.sendText();
+    compose(c.textController, '下一笔');
+    expect(socket.sent(1)['content'], '下一笔');
+    socket.confirm(0, applied: false);
+    socket.confirm(1);
+    await tester.pump(settings.shadowQuiet);
+    expect(c.deliveryFeedback, isNull);
+    expect(c.textController.text, isEmpty);
+    expect(c.lastSentText, '下一笔');
+    expect(socket.sentMessages, hasLength(2));
+  });
+
   scenario('注入失败或暂停后保持草稿，禁止补回车', (tester, c, socket) async {
     await c.toggleAutoEnter();
     compose(c.textController, '保留');
@@ -182,7 +212,7 @@ void main() {
     await tester.pump(settings.shadowQuiet);
     expect(socket.sentMessages, hasLength(1));
     expect(c.textController.text, '保留');
-    expect(c.deliveryFeedback, isNotNull);
+    expect(c.deliveryFeedback, isNull);
     c.textController.clear();
     compose(c.textController, '暂停');
     socket.confirm(1);
@@ -213,6 +243,6 @@ void main() {
     expect(socket.closed, true);
     expect(c.status, ConnectionStatus.disconnected);
     expect(c.textController.text, '核对');
-    expect(c.deliveryFeedback, isNotNull);
+    expect(c.deliveryFeedback, isNull);
   });
 }

@@ -21,23 +21,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Fixed a crash when selecting **显示 QR 码** (Show QR code) in the tray on GNOME X11. Upgrade the desktop package and restart the app. Existing pairings and autostart settings stay in place.
 - Set the X11 window identity before showing the first window and pinned the tested Linux Qt packages. Release builds now open, dismiss and reopen the QR window on an isolated X11 display before publishing.
+- The Ubuntu package declares the XCB libraries required by the Qt window plugin. The build runner installs the same dependencies.
 - Fixed dictation failing when the X11 clipboard held a PNG screenshot. Voicing now restores the original PNG after pasting unless you copied something else in the meantime.
 
 ### Guides and Android
 
 - The [illustrated walkthrough](https://github.com/kevinlasnh/Voicing#how-a-sentence-travels) shows the keyboard’s provisional underline, automatic paste at the desktop cursor, input receipts and optional Enter. Both languages include a real, anonymized phone screen and a developer guide.
-- Added a regression test for a keyboard that revises a draft and then removes its composing marker without changing the final text. Android build 27 keeps the existing behavior. Phones already running 2.11.0 need no update for the desktop fix.
+- Added a regression test for a keyboard that revises a draft and then removes its composing marker without changing the final text.
+- Android build 27 keeps the selected computer visible after a failed paste and allows an immediate retry on the same connection. A late failure from an earlier manual submission no longer cancels the next dictated entry. The desktop fixes also work with Android 2.11.0.
 
 ### Linux 桌面端
 
 - 修复 GNOME X11 下点击托盘**「显示 QR 码」**时应用闪退的问题。升级桌面端后重新启动即可，保留配对记录和开机自启设置。
 - 首次建窗前设置 X11 窗口标识，固定已验证的 Linux Qt 依赖版本。发布前在独立 X11 桌面上实际打开、关闭并重新打开成品二维码窗口。
+- Ubuntu 安装包与构建机使用同一份 X11 运行库清单，补齐 Qt 窗口插件所需的 XCB 依赖。
 - 修复 X11 剪贴板中有 PNG 截图时语音粘贴失败的问题。粘贴后恢复原截图，期间有新复制的内容则保留新内容。
 
 ### 使用指南与 Android
 
 - [新版中文图解](https://github.com/kevinlasnh/Voicing/blob/main/README.zh-CN.md)展示输入法预编辑下划线、结束语音后自动粘贴、电脑回执和可选回车。中英文均包含已脱敏的真机界面和开发指南。
-- 新增语音输入回归测试，验证候选文字反复修订、最终只清除组合标记时仍会自动发送一次。Android 构建号升至 27，使用方式不变。使用 2.11.0 的手机无需为这次桌面修复重新安装。
+- 新增语音输入回归测试，验证候选文字反复修订、最终只清除组合标记时仍会自动发送一次。
+- Android 构建 27 移除笼统的「电脑未确认输入」提示，底栏继续显示目标，粘贴失败可直接重发。旧的手动发送失败不会打断新语音。桌面修复兼容 Android 2.11.0，无需重装手机端。
 
 ---
 

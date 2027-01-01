@@ -622,7 +622,7 @@ class _MainPageState extends State<MainPage>
           onSubmitted: (_) {
             if (_controller.textController.text.trim().isEmpty) return;
             if (_controller.status != ConnectionStatus.connected) {
-              _feedback('电脑未连接，已保留草稿');
+              _feedback('请先连接电脑');
             } else if (!_controller.syncEnabled) {
               _feedback('请先在电脑托盘开启同步');
             } else {

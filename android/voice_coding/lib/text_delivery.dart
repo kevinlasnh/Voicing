@@ -195,8 +195,14 @@ class TextDelivery {
     if (queue.isEmpty) _pending.remove(channel);
     if (receipt.route != _route || !identical(link, active())) return;
     if (!VoicingProtocol.applied(message, shadow: receipt.shadow)) {
+      // 旧的手动发送或回车失败不应打断正在编辑、已经发出的下一句。
+      // 同一轮语音的多段文字仍需一起收尾，任一段失败都不要补回车。
+      if (!receipt.shadow && receipt.revision != _revision) return;
+      // 电脑已收到请求但粘贴未完成，连接仍可用。解除本轮发送状态，
+      // 让用户直接重发或继续输入；底栏继续展示目标，不用笼统警告盖住它。
+      AppLogger.warning('桌面输入未完成: mode=${receipt.mode} id=$requestId');
       _resetRoute();
-      onFeedback('电脑未确认输入，已保留草稿');
+      onFeedback(null);
       return;
     }
     if (receipt.shadow) {
@@ -254,11 +260,9 @@ class TextDelivery {
 
   void pause(DeviceLink link) {
     if (!identical(link, active())) return;
-    final interrupted = _shadow.isNotEmpty || _current(link).isNotEmpty;
+    // 暂停、断线和重连由连接状态栏统一呈现，不让旧提示遮住恢复后的发送目标。
     _resetRoute();
-    if (interrupted && editor.text.isNotEmpty) {
-      onFeedback('输入中断，已保留草稿，请核对电脑');
-    }
+    onFeedback(null);
   }
 
   void detach(DeviceLink link) {

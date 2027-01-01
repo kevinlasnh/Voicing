@@ -289,6 +289,9 @@ jobs:
     runs-on: ubuntu-22.04
     env:
       QT_QPA_PLATFORM: offscreen
+      # X11 运行库同时用于构建机和 DEB。Qt 离屏测试无需加载 libqxcb，
+      # 因此仅靠单测无法发现干净系统缺少窗口创建所需的动态库。
+      X11_RUNTIME_PACKAGES: libegl1 libdbus-1-3 libxkbcommon-x11-0 libxcb-cursor0 libxcb-icccm4 libxcb-keysyms1 libxcb-shape0 libxcb-xinerama0 xclip
 
     steps:
       - name: Checkout code
@@ -304,7 +307,8 @@ jobs:
       - name: Install system dependencies
         run: |
           sudo -n apt-get update
-          sudo -n apt-get install -y libegl1 libdbus-1-3 libxkbcommon-x11-0 libxcb-cursor0 xclip xvfb xauth xdotool dbus-x11 python3-dbus python3-gi
+          read -r -a runtime_packages <<< "$X11_RUNTIME_PACKAGES"
+          sudo -n apt-get install -y "${runtime_packages[@]}" xvfb xauth xdotool dbus-x11 python3-dbus python3-gi
 
       - name: Install dependencies
         working-directory: pc
@@ -374,7 +378,7 @@ jobs:
           Priority: optional
           Architecture: amd64
           Maintainer: Kevin <kevinlasnh@users.noreply.github.com>
-          Depends: libegl1, libdbus-1-3, libxkbcommon-x11-0, libxcb-cursor0, xclip
+          Depends: ${X11_RUNTIME_PACKAGES// /, }
           Description: Phone to desktop voice input bridge
            Voicing receives text from an Android phone and injects it at the
            current desktop cursor position.

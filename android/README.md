@@ -53,6 +53,6 @@ The keyboard can finalize part of a sentence before you finish speaking. Editing
 | Lilac · Sync off (同步关闭) | The device is online. Enable Sync input (同步输入) in the desktop tray. |
 | Pink · Disconnected (未连接) | Check the desktop app, LAN reachability and firewall access to TCP 9527, then refresh. |
 
-The phone clears a completed entry after the quiet period and successful receipts. It keeps the draft on failure, disconnection or a 15-second receipt timeout. A paste can still succeed when its receipt is lost. Check the computer before resending. A receipt for a different computer or an older draft cannot clear your current text.
+The phone clears a completed entry after the quiet period and successful receipts. It keeps the draft on failure, disconnection or a 15-second receipt timeout. The target stays visible. If the paste failed, tap Send again on the same connection. A paste can succeed even when its receipt is lost, so check the computer first. A receipt for a different computer or an older draft cannot clear your current text.
 
 [Follow the full sequence](../README.md#how-a-sentence-travels) · [Troubleshoot the desktop](../README.md#troubleshooting) · [Read the changelog](../CHANGELOG.md)

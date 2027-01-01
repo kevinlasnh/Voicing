@@ -94,7 +94,7 @@ sequenceDiagram
     end
 ```
 
-**The 700 ms timer is for finishing the entry. Confirmed text travels immediately.** A receipt reports the desktop input operation. It cannot tell whether the focused app accepted a paste, delivered a message or completed a task. Voicing tries to restore previous clipboard text and, on Linux X11, PNG screenshots. A newer copy takes priority. If a connection drops or a receipt times out, the phone keeps your draft. **Check what landed on the desktop before resending.**
+**The 700 ms timer is for finishing the entry. Confirmed text travels immediately.** A receipt reports the desktop input operation. It cannot tell whether the focused app accepted a paste, delivered a message or completed a task. Voicing tries to restore previous clipboard text and, on Linux X11, PNG screenshots. A newer copy takes priority. If a connection drops or a receipt times out, the phone keeps your draft. **Check what landed on the desktop before resending.** If a paste failed, you can retry on the same connection. A late failure from an earlier manual submission will leave the next dictated entry alone.
 
 ## Troubleshooting
 
