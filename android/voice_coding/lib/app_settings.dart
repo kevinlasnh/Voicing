@@ -13,6 +13,7 @@ class AppSettings {
     required this.qrIdlePeriod,
     required this.qrLock,
     required this.qrTracking,
+    required this.qrMaxTrail,
     required this.qrResultColor,
     required this.qrErrorInterval,
     required this.logLimitBytes,
@@ -27,6 +28,7 @@ class AppSettings {
   final Duration qrIdlePeriod;
   final Duration qrLock;
   final Duration qrTracking;
+  final double qrMaxTrail;
   final Duration qrResultColor;
   final Duration qrErrorInterval;
   final int logLimitBytes;
@@ -51,6 +53,7 @@ class AppSettings {
       qrIdlePeriod: ms('qr_idle_period_ms'),
       qrLock: ms('qr_lock_ms'),
       qrTracking: ms('qr_tracking_ms'),
+      qrMaxTrail: positive('qr_max_trail_dp').toDouble(),
       qrResultColor: ms('qr_result_color_ms'),
       qrErrorInterval: ms('qr_error_interval_ms'),
       logLimitBytes: positive('log_limit_bytes'),

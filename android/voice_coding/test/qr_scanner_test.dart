@@ -200,6 +200,13 @@ void main() {
 
     final moved = [for (final p in _first) p + const Offset(100, 180)];
     await camera.detect(tester, [_qr(_first, id: 'other'), _qr(moved)]);
+    // 若等到下一帧才跟上，快速平移时角标会压入码内。检测刚返回时就
+    // 检查四个可见的描边，不能等补间结束再断言。
+    final moving = _paintedCorners(tester);
+    for (var i = 0; i < 4; i++) {
+      final target = locked[i] + const Offset(80, 144);
+      expect((moving[i] - target).distance, lessThanOrEqualTo(3.01));
+    }
     await tester.pump(settings.qrTracking);
     final tracked = _paintedCorners(tester);
     for (var i = 0; i < 4; i++) {
@@ -217,9 +224,10 @@ void main() {
     await open(tester);
     await camera.detect(tester, [_qr(_first)]);
     final step = settings.qrTracking;
-    for (var i = 1; i <= 8; i++) {
+    final samples = settings.qrLock.inMilliseconds ~/ step.inMilliseconds;
+    for (var i = 1; i <= samples; i++) {
       await tester.pump(step);
-      final moved = [for (final p in _first) p + Offset(i * 5.0, 0)];
+      final moved = [for (final p in _first) p + Offset(40 * i / samples, 0)];
       await camera.detect(tester, [_qr(moved)]);
     }
     await tester.pump(step);

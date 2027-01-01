@@ -453,7 +453,15 @@ class _QrScanOverlayState extends State<_QrScanOverlay>
       _lock.value = 1;
       _follow.value = 1;
     } else {
-      _follow.forward(from: 0);
+      // 快速平移或倾斜时，如果从上一帧起点慢慢追，角线会落在黑白模块上。
+      // 以移动最远的角为准同步推进四个点，既保留透视形状，又只平滑末端
+      // 的小幅抖动。首次从中央吸附的进度仍由 _lock 独立控制。
+      final trail = widget.settings.qrMaxTrail;
+      var distance = trail;
+      for (var i = 0; i < next.length; i++) {
+        distance = max(distance, (next[i] - _previous[i]).distance);
+      }
+      _follow.forward(from: 1 - trail / distance);
     }
   }
 

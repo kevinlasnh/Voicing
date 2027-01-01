@@ -5,9 +5,10 @@ receipt_timeout_ms: 15000
 qr_keyboard_delay_ms: 280
 qr_settle_ms: 1000
 qr_idle_period_ms: 2000
-# 首次吸附沿用原动画时长。后续只用一个检测间隔平滑更新四个角。
+# 首次吸附沿用原动画时长。跟踪时大位移立即追上，只有最后几个逻辑像素做平滑。
 qr_lock_ms: 680
-qr_tracking_ms: 80
+qr_tracking_ms: 40
+qr_max_trail_dp: 3
 qr_result_color_ms: 520
 qr_error_interval_ms: 1400
 log_limit_bytes: 524288
