@@ -36,15 +36,12 @@ class QRCodeDialogCacheTests(unittest.TestCase):
         self.dialog.hide()
         self.dialog.deleteLater()
 
-    def _snapshot_patcher(self, ips, primary=None):
-        return (
-            patch.object(qr_dialog, "get_qr_advertised_server_ips", return_value=list(ips)),
-            patch.object(qr_dialog, "get_primary_server_ip", return_value=primary or (ips[0] if ips else "")),
-        )
+    def _snapshot_patcher(self, ips):
+        return patch.object(qr_dialog, "get_qr_advertised_server_ips", return_value=list(ips))
 
     def test_payload_uses_cached_snapshot_without_forced_refresh(self):
-        ips_patcher, primary_patcher = self._snapshot_patcher(["192.168.50.113"])
-        with ips_patcher as ips_mock, primary_patcher:
+        ips_patcher = self._snapshot_patcher(["192.168.50.113"])
+        with ips_patcher as ips_mock:
             payload = self.dialog._build_qr_payload()
 
         ips_mock.assert_called_once_with()
@@ -54,8 +51,8 @@ class QRCodeDialogCacheTests(unittest.TestCase):
 
     def test_pixmap_is_reused_until_payload_changes(self):
         generate = MagicMock(wraps=self.dialog._generate_qr_pixmap)
-        ips_patcher, primary_patcher = self._snapshot_patcher(["192.168.50.113"])
-        with ips_patcher, primary_patcher, patch.object(
+        ips_patcher = self._snapshot_patcher(["192.168.50.113"])
+        with ips_patcher, patch.object(
             self.dialog, "_generate_qr_pixmap", generate
         ):
             self.assertTrue(self.dialog._populate_content())
@@ -63,17 +60,28 @@ class QRCodeDialogCacheTests(unittest.TestCase):
             self.assertEqual(generate.call_count, 1, "payload 不变时必须复用 pixmap")
 
             # 接口地址变化 -> 重新生成一次
-            with self._snapshot_patcher(["10.16.177.83"])[0]:
+            with self._snapshot_patcher(["10.16.177.83"]):
                 self.assertTrue(self.dialog._populate_content())
             self.assertEqual(generate.call_count, 2)
 
     def test_cached_pixmap_object_is_identical_on_repeat(self):
-        ips_patcher, primary_patcher = self._snapshot_patcher(["192.168.50.113"])
-        with ips_patcher, primary_patcher:
+        ips_patcher = self._snapshot_patcher(["192.168.50.113"])
+        with ips_patcher:
             self.dialog._populate_content()
             first_pixmap = self.dialog._cached_qr_pixmap
             self.dialog._populate_content()
         self.assertIs(self.dialog._cached_qr_pixmap, first_pixmap)
+
+    def test_losing_all_listeners_replaces_stale_code_and_restores_cached_frame(self):
+        with self._snapshot_patcher(["10.1.2.3"]):
+            self.assertTrue(self.dialog._populate_content())
+            key = self.dialog.qr_label.pixmap().cacheKey()
+            with self._snapshot_patcher([]):
+                self.assertFalse(self.dialog._populate_content())
+                self.assertIsNone(self.dialog.qr_label.pixmap())
+                self.assertIn("等待可用网络", self.dialog.qr_label.text())
+            self.assertFalse(self.dialog._populate_content())
+            self.assertEqual(self.dialog.qr_label.pixmap().cacheKey(), key)
 
     def test_hidden_dialog_skips_timer_refresh(self):
         with patch.object(self.dialog, "_populate_content", return_value=True) as populate:

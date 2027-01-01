@@ -50,7 +50,7 @@ def open_file_in_default_app(path: Path) -> None:
     if platform_name == "darwin":
         subprocess.Popen(["open", target])
         return
-    subprocess.Popen(["xdg-open", target])
+    subprocess.Popen(["xdg-open", target], env=system_subprocess_env())
 
 
 def open_file_in_text_editor(path: Path) -> None:
@@ -62,7 +62,7 @@ def open_file_in_text_editor(path: Path) -> None:
     if platform_name == "darwin":
         subprocess.Popen(["open", "-t", target])
         return
-    subprocess.Popen(["xdg-open", target])
+    subprocess.Popen(["xdg-open", target], env=system_subprocess_env())
 
 
 def get_native_font_family() -> str:
@@ -187,6 +187,17 @@ def _get_remote_desktop_available_device_types_with_qtdbus() -> int:
     if reply.errorMessage() or not reply.arguments():
         return 0
     return int(reply.arguments()[0])
+
+
+def ensure_desktop_session() -> None:
+    """发布版在启动网络与托盘之前执行仓库的 X11 限制。
+    旧 portal 功能保留为独立的底层能力，不能以探测成功代替桌面支持范围检查。
+    """
+    if is_wayland_session():
+        raise RuntimeError(
+            "当前 Linux 测试版仅支持 Ubuntu 22.04+ GNOME on X11。"
+            "请注销后选择 Ubuntu on Xorg 再启动 Voicing。"
+        )
 
 
 def ensure_runtime_supported() -> None:

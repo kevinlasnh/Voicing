@@ -5,7 +5,8 @@
 本文件只做「入口 + 装配 + 兼容导出」：
     * 模块拆分（2026-11-20）：
         - ``network_interfaces``：物理网卡发现/过滤/排序、Tailscale、地址快照缓存
-        - ``voicing_server``：WebSocket server 生命周期、连接注册表、handle_client
+        - ``voicing_server``：WebSocket 生命周期与按地址增量维护的监听池
+        - ``client_registry``：连接诊断；``voicing_messages``：消息处理与输入串行调度
         - ``qr_dialog``：QR 弹窗与扫码成功态遮罩
         - ``tray_ui``：托盘图标、Linux 原生菜单、非 Linux 自定义菜单
         - ``voicing_tuning``：所有可调参数（支持 ``VOICING_*`` 环境变量覆盖）
@@ -33,7 +34,7 @@ try:  # 兼容旧测试替换 voice_coding.psutil 的用法
 except Exception:  # pragma: no cover - 依赖缺失时 network_interfaces 内部走命令兜底
     psutil = None
 
-from PyQt5.QtCore import Qt, QTimer
+from PyQt5.QtCore import QEventLoop, Qt, QTimer
 from PyQt5.QtWidgets import QApplication, QMessageBox, QSystemTrayIcon
 
 from device_identity import get_or_create_device_identity
@@ -42,6 +43,7 @@ from platform_keyboard import press_enter, type_text_at_cursor
 # platform_utils 的常用符号保留在本模块命名空间，兼容旧代码/旧测试的属性访问。
 from platform_utils import (
     WINDOWS_HOTSPOT_PREFIXES,
+    ensure_desktop_session,
     ensure_runtime_supported,
     get_default_server_ip,
     get_known_hotspot_prefixes,
@@ -67,7 +69,7 @@ from voicing_state import AppState, UiSignals, state
 # Configuration / 配置
 # ============================================================
 APP_NAME = "Voicing"
-APP_VERSION = "2.10.9"
+APP_VERSION = "2.11.0"
 WS_PORT = WEBSOCKET_PORT      # WebSocket port
 AUTO_ENTER_SETTLE_DELAY_SEC = tuning.AUTO_ENTER_SETTLE_DELAY_SEC
 NATIVE_FONT_FAMILY = get_native_font_family()
@@ -117,7 +119,7 @@ def setup_logging():
             logging.StreamHandler(sys.stdout)  # 同时输出到控制台
         ]
     )
-    logging.info(f"=== Voicing 启动 ===")
+    logging.info("=== Voicing %s 启动 ===", APP_VERSION)
     logging.info(f"日志文件: {log_file}")
 
 
@@ -135,7 +137,8 @@ def type_text(text: str, auto_enter: bool = False) -> bool:
         text: Text to type
         auto_enter: If True, press Enter after typing
     """
-    if not text or not state.sync_enabled:
+    generation = state.input_generation()
+    if not text or generation is None:
         return False
 
     started = time.perf_counter()
@@ -145,6 +148,7 @@ def type_text(text: str, auto_enter: bool = False) -> bool:
             auto_enter=auto_enter,
             enter_delay_sec=AUTO_ENTER_SETTLE_DELAY_SEC,
             restore_delay_sec=tuning.TEXT_INPUT_RESTORE_DELAY_SEC,
+            may_continue=lambda: state.input_generation() == generation,
         )
         logging.info(
             "文本注入成功: chars=%d auto_enter=%s 耗时=%.1fms",
@@ -167,8 +171,13 @@ def type_text(text: str, auto_enter: bool = False) -> bool:
 
 def press_enter_after_settle(delay_sec: float = AUTO_ENTER_SETTLE_DELAY_SEC) -> bool:
     """Press Enter after giving the target app time to consume a paste event."""
+    generation = state.input_generation()
+    if generation is None:
+        return False
     try:
-        threading.Event().wait(delay_sec)
+        # 等待期间若暂停、重新打开或退出，旧的提交指令不得再敲回车。
+        if state.shutdown_event.wait(delay_sec) or state.input_generation() != generation:
+            return False
         press_enter()
         return True
     except Exception as e:
@@ -293,7 +302,14 @@ def schedule_sync_state_broadcast():
         logging.warning("同步状态广播跳过：WebSocket event loop 尚未可用")
         return
 
-    future = asyncio.run_coroutine_threadsafe(broadcast_sync_state(), loop)
+    broadcast = broadcast_sync_state()
+    try:
+        future = asyncio.run_coroutine_threadsafe(broadcast, loop)
+    except RuntimeError:
+        # is_closed 与投递之间可能正在退出，显式回收尚未被 loop 接管的协程。
+        broadcast.close()
+        logging.warning("同步状态广播取消：WebSocket 线程已退出")
+        return
 
     def log_broadcast_error(completed_future):
         try:
@@ -332,6 +348,34 @@ update_tray_icon_pyqt = tray_ui.update_tray_icon_pyqt
 tray_ui.on_sync_state_changed = schedule_sync_state_broadcast
 
 
+def refresh_visible_qr():
+    if state.qr_dialog is not None:
+        state.qr_dialog._refresh_qr()
+
+
+def wait_for_tray_host() -> bool:
+    """登录时 GNOME 扩展可能晚于自启应用注册，正常启动无需额外等待。"""
+    if QSystemTrayIcon.isSystemTrayAvailable():
+        return True
+    if get_platform() != "linux":
+        return False
+
+    # 保持 Qt 事件分发，让托盘宿主注册的 D-Bus 消息能在等待期间到达。
+    # 超时源和轮询都归局部事件循环所有，提前成功后不留下后台定时器。
+    loop = QEventLoop()
+    poll = QTimer(loop)
+    timeout = QTimer(loop)
+    timeout.setSingleShot(True)
+    timeout.timeout.connect(loop.quit)
+    poll.timeout.connect(lambda: loop.quit() if QSystemTrayIcon.isSystemTrayAvailable() else None)
+    poll.start(tuning.TRAY_STARTUP_POLL_MS)
+    timeout.start(tuning.TRAY_STARTUP_GRACE_MS)
+    loop.exec()
+    poll.stop()
+    timeout.stop()
+    return QSystemTrayIcon.isSystemTrayAvailable()
+
+
 def run_tray():
     """Run the system tray application with PyQt5 / 使用 PyQt5 运行系统托盘应用。"""
     # 创建 QApplication（如果不存在）
@@ -341,7 +385,7 @@ def run_tray():
         app = QApplication.instance()
 
     app.setQuitOnLastWindowClosed(False)
-    if not QSystemTrayIcon.isSystemTrayAvailable():
+    if not wait_for_tray_host():
         raise RuntimeError("当前桌面环境不提供系统托盘，Voicing 无法继续运行。")
 
     if state.ui_signals is None:
@@ -351,23 +395,22 @@ def run_tray():
         type=Qt.QueuedConnection,
     )
 
-    # 创建现代托盘图标
     tray_icon = ModernTrayIcon()
-    tray_icon.show()
-
-    # 更新初始状态
-    update_tray_icon_pyqt(tray_icon)
-
-    # 保存到状态
     state.tray_icon = tray_icon
-
-    # 定时更新图标状态（闪烁）
-    update_timer = QTimer()
-    update_timer.timeout.connect(lambda: update_tray_icon_pyqt(tray_icon))
-    update_timer.start(tuning.TRAY_ICON_UPDATE_INTERVAL_MS)
-    logging.info("托盘就绪: 图标定时器 %dms 已启动", tuning.TRAY_ICON_UPDATE_INTERVAL_MS)
+    state.ui_signals.connections_changed.connect(tray_icon.connections_changed, type=Qt.QueuedConnection)
+    state.ui_signals.listeners_changed.connect(refresh_visible_qr, type=Qt.QueuedConnection)
+    app.aboutToQuit.connect(tray_icon.stop)
+    # 创建信号桥之前也可能已有手机连上，显示前读取一次完整快照。
+    tray_icon.refresh_status()
+    tray_icon.show()
+    logging.info("托盘就绪: 仅等待时闪烁，半周期 %dms，连接防抖 %dms",
+                 tuning.TRAY_ICON_UPDATE_INTERVAL_MS, tuning.TRAY_CONNECTION_STABLE_MS)
 
     # 运行应用
+    # 托盘和信号桥先就绪，再接受连接。启动失败时不会短暂暴露没有开关的服务。
+    ws_thread = threading.Thread(target=run_server, name="voicing-websocket", daemon=True)
+    state.ws_thread = ws_thread
+    ws_thread.start()
     app.exec()
 
 
@@ -380,22 +423,16 @@ def main():
     setup_logging()
     tuning.log_effective_tuning()
     try:
+        ensure_desktop_session()
         ensure_runtime_supported()
     except RuntimeError as exc:
         logging.error(str(exc))
         show_fatal_message("Voicing 无法启动", str(exc))
         return
 
-    # Detect QR-advertisable interfaces at startup; the server thread refreshes
-    # this snapshot at runtime for network changes.
-    refresh_server_interfaces(log_changes=True)
-    logging.info(f"当前首选服务地址: {get_primary_server_ip()}")
-
+    # 首次网卡枚举由后台监听器完成。Qt 不等待 Tailscale CLI 或网络超时，
+    # 二维码在成功绑定后由 listeners_changed 通知刷新。
     # Start WebSocket server in background thread
-    ws_thread = threading.Thread(target=run_server, daemon=True)
-    state.ws_thread = ws_thread
-    ws_thread.start()
-
     try:
         run_tray()
     except RuntimeError as exc:

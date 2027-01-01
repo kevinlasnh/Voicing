@@ -4,6 +4,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:voicing/connection_race.dart';
 import 'package:voicing/connection_tuning.dart';
 
+import 'support/virtual_time.dart';
+
 /// `ConnectionRace` 单元测试：全部用 fake dial + 极短 Duration，不碰真实网络。
 ///
 /// 覆盖：首个成功胜出、stagger 启动、全部失败、整体预算超时、外部取消、
@@ -16,10 +18,11 @@ void main() {
     knownNetworkAttemptTimeout: Duration(milliseconds: 100),
   );
 
-  test('first success wins immediately and skips later stagger candidates', () async {
+  timedTest('first success wins immediately and skips later stagger candidates',
+      () async {
     final started = <String>[];
     final dialed = <String>[];
-    const race = ConnectionRace(tuning: tuning);
+    const race = ConnectionRace(stopwatchFactory: virtualWatch, tuning: tuning);
     final handle = race.start(
       candidates: const ['192.168.1.50', '10.0.0.5', '100.64.0.7'],
       attempt: (candidate, cancellation) async {
@@ -42,9 +45,9 @@ void main() {
     expect(result.budgetExhausted, isFalse);
   });
 
-  test('candidates start after stagger * index', () async {
+  timedTest('candidates start after stagger * index', () async {
     final launches = <String, Duration>{};
-    const race = ConnectionRace(tuning: tuning);
+    const race = ConnectionRace(stopwatchFactory: virtualWatch, tuning: tuning);
     final handle = race.start(
       candidates: const ['a-ip', 'b-ip', 'c-ip'],
       attempt: (candidate, cancellation) async => false,
@@ -65,8 +68,10 @@ void main() {
     expect(launches['c-ip']!.inMilliseconds, greaterThanOrEqualTo(35));
   });
 
-  test('all candidates failing returns null winner with every failure recorded', () async {
-    const race = ConnectionRace(tuning: tuning);
+  timedTest(
+      'all candidates failing returns null winner with every failure recorded',
+      () async {
+    const race = ConnectionRace(stopwatchFactory: virtualWatch, tuning: tuning);
     final handle = race.start(
       candidates: const ['a-ip', 'b-ip'],
       attempt: (candidate, cancellation) async => false,
@@ -89,9 +94,12 @@ void main() {
     );
   });
 
-  test('overall budget expires, cancels in-flight attempts and returns null', () async {
+  timedTest(
+      'overall budget expires, cancels in-flight attempts and returns null',
+      () async {
     final cancelled = <String>[];
     const race = ConnectionRace(
+      stopwatchFactory: virtualWatch,
       tuning: ConnectionTuning(
         raceStagger: Duration(milliseconds: 5),
         raceWidth: 3,
@@ -123,9 +131,10 @@ void main() {
     );
   });
 
-  test('single candidate timeout triggers cancellation cleanup', () async {
+  timedTest('single candidate timeout triggers cancellation cleanup', () async {
     var cleanedUp = false;
     const race = ConnectionRace(
+      stopwatchFactory: virtualWatch,
       tuning: ConnectionTuning(
         raceStagger: Duration(milliseconds: 1),
         raceWidth: 3,
@@ -150,9 +159,11 @@ void main() {
     expect(cleanedUp, isTrue);
   });
 
-  test('external cancel returns cancelled result and cancels in-flight probes', () async {
+  timedTest(
+      'external cancel returns cancelled result and cancels in-flight probes',
+      () async {
     final cancelled = <String>[];
-    const race = ConnectionRace(tuning: tuning);
+    const race = ConnectionRace(stopwatchFactory: virtualWatch, tuning: tuning);
     final handle = race.start(
       candidates: const ['a-ip', 'b-ip'],
       attempt: (candidate, cancellation) {
@@ -175,9 +186,10 @@ void main() {
     expect(cancelled.toSet(), {'a-ip', 'b-ip'});
   });
 
-  test('winner cancels the still-running sibling probe', () async {
+  timedTest('winner cancels the still-running sibling probe', () async {
     var siblingCancelled = false;
     const race = ConnectionRace(
+      stopwatchFactory: virtualWatch,
       tuning: ConnectionTuning(
         raceStagger: Duration(milliseconds: 5),
         raceWidth: 2,
@@ -207,15 +219,14 @@ void main() {
     expect(siblingCancelled, isTrue);
   });
 
-  test('empty candidate list finishes without waiting for budget', () async {
-    const race = ConnectionRace(tuning: tuning);
-    final result = await race
-        .start(
-          candidates: const [],
-          attempt: (candidate, cancellation) async => true,
-          isCancelled: () => false,
-        )
-        .done;
+  timedTest('empty candidate list finishes without waiting for budget',
+      () async {
+    const race = ConnectionRace(stopwatchFactory: virtualWatch, tuning: tuning);
+    final result = await race.start(
+      candidates: const [],
+      attempt: (candidate, cancellation) async => true,
+      isCancelled: () => false,
+    ).done;
 
     expect(result.winner, isNull);
     expect(result.failures, isEmpty);

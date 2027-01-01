@@ -192,7 +192,37 @@ void main() {
     });
   });
 
-  group('黑白解构的设计约束不回退', () {
+  group('冷色玻璃表面', () {
+    test('启动后所有常用中性色、选区和连接状态去除黄调', () {
+      final theme = buildAppTheme();
+      for (final color in [
+        AppColors.background,
+        AppColors.inputFill,
+        AppColors.surface,
+        AppColors.surfaceRaised,
+        AppColors.textPrimary,
+        AppColors.textSecondary,
+        AppColors.textHint,
+        AppColors.warning,
+        AppColors.paused,
+        theme.colorScheme.outline,
+        theme.colorScheme.secondaryContainer,
+        theme.colorScheme.primaryContainer,
+        theme.colorScheme.tertiaryContainer,
+        theme.textSelectionTheme.selectionColor!,
+      ]) {
+        expect(color.b, greaterThanOrEqualTo(color.r), reason: '$color');
+        expect(color.b, greaterThanOrEqualTo(color.g), reason: '$color');
+      }
+    });
+
+    test('高光区域依然能读清提示，暂停与连接中的颜色有别', () {
+      final lit =
+          Color.alphaBlend(const Color(0x18FFFFFF), AppColors.surfaceRaised);
+      expect(contrastRatio(AppColors.textHint, lit), greaterThanOrEqualTo(4.5));
+      expect(contrastRatio(AppColors.paused, lit), greaterThanOrEqualTo(4.5));
+      expect(AppColors.paused, isNot(AppColors.warning));
+    });
     test('大面积背景不是纯黑', () {
       expect(AppColors.background, isNot(equals(const Color(0xFF000000))));
       // 相对亮度保持很低，才符合暗色主题；同时留一点底噪避免 OLED 纯黑光晕。
@@ -245,7 +275,7 @@ void main() {
       expect(scheme.onSurface, AppColors.textPrimary);
       expect(scheme.error, AppColors.error);
       expect(scheme.onError, AppColors.onError);
-      expect(scheme.outline, const Color(0xFF5A5A57));
+      expect(scheme.outline, AppColors.outline);
       // surfaceTint 必须透明：M3 默认会给表面叠加主色调，暗色下容易发脏。
       expect(scheme.surfaceTint, Colors.transparent);
     });

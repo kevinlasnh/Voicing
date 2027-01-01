@@ -42,34 +42,26 @@ jobs:
         run: |
           set -euo pipefail
 
-          # push tag = 完整发布（含 Windows）；workflow_dispatch 手动构建也会
-          # 自动发布 Release（无 Windows），因此 release_tag 两条路径都要给出。
+          # 两条发布路径都先核对桌面和手机版本，避免同一个 Release 内的安装包
+          # 相互错版。手动触发时只使用仓库里的版本，推送标签还要验证标签本身。
+          PUBSPEC_VERSION="$(sed -nE 's/^version:[[:space:]]*([0-9]+\.[0-9]+\.[0-9]+)(\+[0-9A-Za-z.-]+)?[[:space:]]*$/\1/p' android/voice_coding/pubspec.yaml 2>/dev/null | head -n 1 || true)"
+          APP_VERSION="$(sed -nE 's/^APP_VERSION[[:space:]]*=[[:space:]]*"([^"]+)"[[:space:]]*$/\1/p' pc/voice_coding.py 2>/dev/null | head -n 1 || true)"
+          if [ -z "$PUBSPEC_VERSION" ] || [ "$PUBSPEC_VERSION" != "$APP_VERSION" ]; then
+            echo "::error::手机版本 $PUBSPEC_VERSION 与桌面版本 $APP_VERSION 必须存在且一致"
+            exit 1
+          fi
+          VERSION_NUMBER="$PUBSPEC_VERSION"
+          VERSION="v$VERSION_NUMBER"
+          IS_RELEASE=false
           if [ "$EVENT_NAME" = "push" ] && [ "$REF_TYPE" = "tag" ]; then
-            VERSION="$REF_NAME"
-            VERSION_NUMBER="${REF_NAME#v}"
+            if [ "$REF_NAME" != "$VERSION" ]; then
+              echo "::error::标签 $REF_NAME 与仓库版本 $VERSION 不符"
+              exit 1
+            fi
             IS_RELEASE=true
-          else
-            # 优先级：android/voice_coding/pubspec.yaml 的 version 前缀 -> pc/voice_coding.py 的 APP_VERSION。
-            # 两个来源互不影响：某个文件缺失时继续尝试另一个来源（|| true 防止 set -e 提前退出）。
-            PUBSPEC_VERSION="$(sed -nE 's/^version:[[:space:]]*([0-9]+\.[0-9]+\.[0-9]+)(\+[0-9A-Za-z.-]+)?[[:space:]]*$/\1/p' android/voice_coding/pubspec.yaml 2>/dev/null | head -n 1 || true)"
-            APP_VERSION="$(sed -nE 's/^APP_VERSION[[:space:]]*=[[:space:]]*"([^"]+)"[[:space:]]*$/\1/p' pc/voice_coding.py 2>/dev/null | head -n 1 || true)"
-            if [ -n "$PUBSPEC_VERSION" ]; then
-              VERSION_NUMBER="$PUBSPEC_VERSION"
-            elif [ -n "$APP_VERSION" ]; then
-              VERSION_NUMBER="$APP_VERSION"
-            else
-              echo "::error::无法从 pubspec.yaml 或 pc/voice_coding.py 推导版本号，手动构建中止"
-              exit 1
-            fi
-            if [ -n "$PUBSPEC_VERSION" ] && [ -n "$APP_VERSION" ] && [ "$PUBSPEC_VERSION" != "$APP_VERSION" ]; then
-              echo "::warning::pubspec 版本 $PUBSPEC_VERSION 与 APP_VERSION $APP_VERSION 不一致，本轮采用 pubspec 版本"
-            fi
-            if [ "$VERSION_NUMBER" = "$REF_NAME" ]; then
-              echo "::error::推导出的版本 $VERSION_NUMBER 与分支名相同，拒绝用分支名作为版本号"
-              exit 1
-            fi
-            VERSION="v$VERSION_NUMBER"
-            IS_RELEASE=false
+          elif [ "$VERSION_NUMBER" = "$REF_NAME" ]; then
+            echo "::error::拒绝用分支名作为安装包版本号"
+            exit 1
           fi
 
           if ! printf '%s' "$VERSION_NUMBER" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$'; then
@@ -108,7 +100,7 @@ jobs:
             if [ "$IS_RELEASE" = "true" ]; then
               echo "| \`voicing-windows-x64.exe\` | Windows | Windows 10/11 (64-bit) |"
             fi
-            echo "| \`voicing-linux-amd64.deb\` | Ubuntu | Ubuntu 22.04+ GNOME |"
+            echo "| \`voicing-linux-amd64.deb\` | Ubuntu | Ubuntu 22.04+ GNOME X11 |"
             echo "| \`voicing-linux-x86_64\` | Ubuntu | Standalone Linux binary |"
             echo ""
             if [ "$IS_RELEASE" != "true" ]; then
@@ -117,9 +109,9 @@ jobs:
             fi
             echo "### 系统要求"
             echo ""
-            echo "- Windows 10/11 (64位)"
+            if [ "$IS_RELEASE" = "true" ]; then echo "- Windows 10/11 (64位)"; fi
             echo "- Android 5.0+ (API 21+)"
-            echo "- Ubuntu 22.04+ GNOME on X11, or GNOME Wayland with RemoteDesktop portal"
+            echo "- Ubuntu 22.04+ GNOME on X11 (beta), xclip"
             echo ""
             echo "### 完整性校验"
             echo ""
@@ -226,6 +218,16 @@ jobs:
         working-directory: android/voice_coding
         run: flutter build apk --release
 
+      # Flutter 在 release 模式会裁剪图标字体，直接检查成品避免菜单出现方框。
+      - name: Verify APK version, Material icons and configuration
+        working-directory: android/voice_coding
+        run: |
+          if ! command -v fc-query >/dev/null; then
+            sudo -n apt-get update
+            sudo -n apt-get install -y fontconfig
+          fi
+          python3 tool/verify_apk.py build/app/outputs/flutter-apk/app-release.apk
+
       - name: Rename APK
         run: mv android/voice_coding/build/app/outputs/flutter-apk/app-release.apk android/voice_coding/build/app/outputs/flutter-apk/voicing.apk
 
@@ -262,7 +264,7 @@ jobs:
       - name: Run desktop validation
         working-directory: pc
         run: |
-          python -m py_compile voice_coding.py platform_utils.py platform_keyboard.py platform_autostart.py platform_instance.py network_recovery.py voicing_protocol.py device_identity.py
+          python -m compileall -q -l .
           python -m unittest discover -s tests
           python -c "from voice_coding import calculate_broadcast_addresses, get_all_local_interfaces; interfaces = get_all_local_interfaces(); print('interfaces=', interfaces); print('broadcasts=', calculate_broadcast_addresses(interfaces))"
 
@@ -301,8 +303,8 @@ jobs:
 
       - name: Install system dependencies
         run: |
-          sudo apt-get update
-          sudo apt-get install -y libegl1 libdbus-1-3 libxkbcommon-x11-0 libxcb-cursor0
+          sudo -n apt-get update
+          sudo -n apt-get install -y libegl1 libdbus-1-3 libxkbcommon-x11-0 libxcb-cursor0 xclip
 
       - name: Install dependencies
         working-directory: pc
@@ -311,7 +313,7 @@ jobs:
       - name: Run desktop validation
         working-directory: pc
         run: |
-          python -m py_compile voice_coding.py platform_utils.py platform_keyboard.py platform_autostart.py platform_instance.py network_recovery.py voicing_protocol.py device_identity.py
+          python -m compileall -q -l .
           python -m unittest discover -s tests
           python -c "from voice_coding import calculate_broadcast_addresses, get_all_local_interfaces; interfaces = get_all_local_interfaces(); print('interfaces=', interfaces); print('broadcasts=', calculate_broadcast_addresses(interfaces))"
 
@@ -367,7 +369,7 @@ jobs:
           Priority: optional
           Architecture: amd64
           Maintainer: Kevin <kevinlasnh@users.noreply.github.com>
-          Depends: libegl1, libdbus-1-3, libxkbcommon-x11-0, libxcb-cursor0
+          Depends: libegl1, libdbus-1-3, libxkbcommon-x11-0, libxcb-cursor0, xclip
           Description: Phone to desktop voice input bridge
            Voicing receives text from an Android phone and injects it at the
            current desktop cursor position.

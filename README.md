@@ -9,7 +9,7 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![GitHub release](https://img.shields.io/github/v/release/kevinlasnh/Voicing)](https://github.com/kevinlasnh/Voicing/releases/latest)
 [![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux%20%7C%20Android-blueviolet)](#)
-[![Version](https://img.shields.io/badge/version-2.10.9-green)](#)
+[![Version](https://img.shields.io/badge/version-2.11.0-green)](#)
 
 **English** | [简体中文](README.zh-CN.md)
 
@@ -27,31 +27,31 @@ Voicing turns your phone's voice keyboard into your computer's "mouth" — speak
 
 - **QR pairing** — scan the desktop's QR code once and the device is remembered; every new PC is added to the paired-device list instead of replacing the previous one
 - **Multiple PCs at once** — pair several desktops on the same WiFi and keep them connected simultaneously; each paired PC has its own WebSocket, heartbeat, reconnect backoff and candidate race
-- **Device selection** — choose the send target under More → Device selection; the left-side submenu is a stack of independent rounded bubble cells matching the More menu, lists every paired PC with a status light, keeps the current target on the same persistent highlight used by the menu plus a green check at the trailing position used by Auto Enter, slowly scrolls long names like a music-player title, and un-pairs a device by long-pressing its cell and confirming
+- **Device selection** — Tap a PC under More → Device selection to route input. The active PC has a green check. Long-press any row to edit its name on this phone.
 - **Cross-network instant re-pairing** — the phone remembers which network each saved address worked on (schema v2 address book), ranks the best match for the current network, and races the top candidates in parallel (Happy Eyeballs). Once a PC has been paired once in each of several networks, coming back to any of them reconnects in about 1–2 s without re-scanning
 - **No broadcast required** — after launch, the phone tries the saved IP pool directly; no UDP discovery
 - **PC runtime network refresh** — when the desktop switches to a new LAN, the QR code and WebSocket listener refresh on the fly with no app restart
-- **Bound-IP QR safety** — once the listener is up, QR codes advertise only the IPs the desktop actually bound successfully
+- **Live QR code** — Only addresses with a working listener are included. If the network drops, the tray shows a waiting message until an address becomes available.
 - **Physical NIC priority with a Tailscale fallback** — both ends prefer real WiFi/LAN, and the desktop additionally advertises its Tailscale address in the QR payload. The phone reaches that address through the VPN tunnel, so connecting keeps working even when Android blocks sockets from bypassing the VPN
 - **Auto-send on speech end** — finished sentences are sent automatically; no manual confirm
-- **Auto Enter (optional)** — submit to the agent as soon as you stop speaking
+- **Auto Enter** — Off by default. With both ends on 2.11.0, the desktop sends Enter once after the phone receives confirmation for all speech segments and speech has paused.
 - **Manual Enter still works** — press Enter to submit, useful when you want to edit first
 - **Undo** — accidentally sent something? One tap to take it back
 - **Auto reconnect** — wakes from screen-off and prefers showing "connected" while reconnecting
-- **Stable Linux paste** — GNOME Wayland always sends a plain Ctrl+V, with no terminal focus probing, so pasting no longer depends on accessibility bus state
+- **Linux desktop (beta)** — Ubuntu 22.04 or later with GNOME on X11. The tray uses the desktop’s native menu.
 - **Cross-platform** — a Windows / macOS / Linux desktop codebase plus an Android phone client; official builds cover Windows, Linux and Android, while the macOS app is built from source
-- **Compact** — ~32 MB APK and ~50–60 MB desktop bundles; the Linux DEB installs its declared desktop-integration dependencies
+- **Installation** — The Linux DEB declares its desktop dependencies. See each release for download sizes and checksums.
 
 ## Quick start
 
 ### 1. Download
 
-Grab the right file from [Releases](https://github.com/kevinlasnh/Voicing/releases/latest):
+Choose the asset for your platform from [Releases](https://github.com/kevinlasnh/Voicing/releases).
 
 | Platform | File | Requirements |
 |------|------|------|
-| Windows | `voicing-windows-x64.exe` | Win 10/11 (64-bit) |
-| Linux | `voicing-linux-amd64.deb` or `voicing-linux-x86_64` | Ubuntu 22.04+ GNOME X11, or GNOME Wayland with RemoteDesktop portal |
+| Windows | `voicing-windows-x64.exe` | Windows 10/11 x64, tag builds only |
+| Linux | `voicing-linux-amd64.deb` or `voicing-linux-x86_64` | Ubuntu 22.04+ GNOME on X11, `xclip` |
 | Android | `voicing.apk` | Android 5.0+ |
 
 Each release also ships `SHA256SUMS.txt` so you can verify the SHA-256 digest before installing. A tag release publishes the four build artifacts listed above (APK, Windows EXE, Linux DEB and Linux standalone binary) plus `SHA256SUMS.txt`.
@@ -61,16 +61,16 @@ Each release also ships `SHA256SUMS.txt` so you can verify the SHA-256 digest be
 ### 2. Connect
 
 ```
-Run the desktop app → start a hotspot / Internet sharing / join the same LAN → desktop shows the QR code → scan with the phone
+Join the same trusted network → desktop tray → Show QR code → phone → More → Scan to connect
 ```
 
 - **Windows**: run `voicing-windows-x64.exe` and turn on "Mobile hotspot"
 - **macOS**: build the `.app` from source (see Build & release), then enable "Internet Sharing" or join the same LAN
-- **Linux**: install `voicing-linux-amd64.deb`, or run the standalone binary with `chmod +x voicing-linux-x86_64`; start a Wi-Fi hotspot or join the same LAN. GNOME Wayland may ask you to approve a RemoteDesktop keyboard session when Voicing starts or when text is pasted.
+- **Linux** — Install the DEB or make the standalone binary executable. Use an X11 session. Voicing stops at startup on Wayland and suggests choosing Ubuntu on Xorg at login.
 
-When the status bar shows `Connected` you're good to go. The device that currently receives your text is the highlighted row under More → Device selection.
+The header shows connection and sync status. The line below the editor names the PC that will receive your input.
 
-After a successful scan the phone remembers this PC and its candidate IP pool, including which network each address worked on. Each newly scanned PC is appended to the paired-device list instead of replacing the previous one, and all paired PCs attempt their connection in parallel, so several computers can be online at the same time; use More → Device selection to choose which one receives text. If you pair the same PC once on two different networks (home Wi-Fi and office Wi-Fi, or a phone hotspot), returning to either network reconnects automatically in about 1–2 s — no re-scan. Saved candidates are raced in parallel instead of tried one by one, and the ranking adapts to the current network (same network first, then the same local subnet, then the Tailscale fallback). When the desktop switches to a new LAN, the QR code and WebSocket listener refresh in place; re-scanning merges the new IP into the pool without dropping old networks. Upgrading from 2.9.14 keeps every saved candidate pool and migrates the single saved PC into the multi-device list automatically (storage schema v3), so no re-scan is needed.
+Pair each PC once. Scanning a new PC selects it and keeps existing PCs connected. Rescanning the same `device_id` merges address history and keeps the local name. Use only a trusted network. The QR code identifies a destination and the WebSocket connection is unencrypted.
 
 ### 3. Use it
 
@@ -78,7 +78,7 @@ After a successful scan the phone remembers this PC and its candidate IP pool, i
 2. On the phone, switch to a voice keyboard and start talking
 3. The text appears on the computer
 
-On Linux/GNOME Wayland the desktop app always sends a plain Ctrl+V: terminals and normal windows are no longer distinguished, and no terminal-side configuration is needed. Note that terminal emulators do not treat Ctrl+V as paste by default (GNOME Terminal and Ghostty use Ctrl+Shift+V), so the desktop app now targets regular input surfaces such as browsers, editors, and chat windows; use the terminal's own shortcut to paste inside a terminal.
+Linux uses Ctrl+V in the focused window. Many terminal emulators use Ctrl+Shift+V instead. Voicing does not switch shortcuts automatically.
 
 > **Recommended setup**: [Doubao Input](https://shurufa.doubao.com/) + [DJI Mic Mini](https://www.dji.com/mic-mini) + [DJI Mic Mobile Receiver](https://store.dji.com/product/dji-mic-series-mobile-receiver) — accurate ASR, lavalier mic plugged straight into the phone, best overall experience.
 
@@ -88,12 +88,12 @@ On Linux/GNOME Wayland the desktop app always sends a plain Ctrl+V: terminals an
 
 - Auto-send to the computer once a voice utterance is finished
 - Press Enter to send manually
-- "Auto Enter" toggle: with chunked voice input, only one Enter is fired after silence (off by default; the trailing cross is red while off, and turns into a green check while on)
+- Auto Enter shows a red cross when off and a green check when on. With the new desktop, failed or missing acknowledgements keep your draft and suppress automatic Enter. Check the PC before resending.
 - "Undo last input" restores the previously sent text
 - "Refresh connection" forces a manual reconnect
-- "More actions" menu cells: every option is its own rounded bubble (no shared panel or divider lines), and each adjacent pair — including the "More actions" button and the first option — is separated by the same 8 dp gap
+- The two menu columns retain 8 dp spacing. Cool grey surfaces use edge highlights and a single blurred backdrop. Each column scrolls independently above the keyboard.
 - "Scan to connect" (More menu) adds the scanned PC to the paired-device list; re-scanning the same PC only merges its address history
-- "Device selection" (More menu, below "Scan to connect") opens a left-side submenu of independent bubble cells, one per paired PC with its status light; the current target stays highlighted with the same effect as tapping a menu cell and shows the same trailing green check as the enabled Auto Enter toggle (the slot is reserved on every cell, so text width does not shift); the menus stay open after selection (only tapping outside closes them); long names slowly scroll back and forth. Text, shadow deltas and Auto Enter are sent only to that PC. Long-press a cell to un-pair that PC after a confirmation dialog
+- Tap a device to switch targets and keep the menu open. Long names scroll back and forth. Long-press a device, enter a name, then tap Save. Clear the field and save to restore the original name. To unpair, use the trash icon in the same dialog and confirm.
 
 ### Desktop
 
@@ -104,27 +104,27 @@ Tray icon menu (right-click on Windows; left-click on macOS; left-click or right
 | Show QR code | Display the current pairing QR for this PC |
 | Sync input | Toggle whether phone text is accepted |
 | Auto-start | Register at login via the OS mechanism: Windows Run key, macOS LaunchAgent, Linux GNOME autostart `.desktop` |
-| Open log | Open today's log in the default text editor |
+| Open log | Open today’s log in the default editor or show the log folder |
 | Quit | Exit the app |
 
-Tray icon states:
-- Blinking = waiting for the phone to connect
-- Solid = connected
-- Greyed = sync disabled
+The tray icon indicates the current state.
+- Waiting for a phone — the icon alternates between bright and dim every 850 ms, keeping its outline visible.
+- Connected — the icon stays lit. A 350 ms delay filters out short probes and brief disconnects.
+- Sync paused — the icon turns grey immediately and stops blinking. Autostart changes are checked against the saved desktop setting.
 
 ## How it works
 
-1. The desktop displays a pairing QR with `device_id/ip/ips/port/name/os`, refreshing the physical IPv4 address pool at runtime and preferring the WebSocket listener's actually bound IPs
+1. The desktop QR contains `device_id/ip/ips/port/name/os` with the IPv4 addresses currently bound by the server.
 2. The phone scans the QR and runs a WebSocket (port 9527) connectivity probe; on success it adds this PC to the paired-device list (a re-scanned `device_id` is merged, not duplicated)
 3. The phone persists multiple candidate IPs for every paired PC — hotspot and various LAN addresses are all kept — and records the phone network each address succeeded on. Paired devices and the active send target are stored as schema v3 (`saved_servers` list plus `active_device_key`); old single-device data migrates automatically, and a single-device record is still written for downgrade compatibility. Re-scanning the same `device_id` merges both the candidate pool and the per-network history rather than overwriting it
 4. All paired PCs connect concurrently, each with its own heartbeat, reconnect backoff and candidate race, so several computers on the same WiFi can be online at the same time
 5. On later launches or manual refresh, the phone ranks the saved addresses for the current network and races the best candidates in parallel (120 ms stagger, first handshake wins); UDP discovery is no longer used
-6. The PC WebSocket server rebinds to the current LAN IP whenever the address pool changes, so it never lingers on stale addresses
+6. The desktop adds and removes listeners per address and retries failed binds without taking healthy listeners offline.
 7. QR payloads avoid advertising addresses that failed to bind; macOS interface names are handled conservatively instead of assuming `en0` is WiFi
 8. The desktop lists LAN addresses first and appends its Tailscale address (read from the `tailscale` CLI) as a fallback candidate, binding and advertising both. The Android WebSocket ranks WiFi candidates for LAN targets (plain physical WiFi, then WiFi whose VPN capability is affected, then a VPN network that inherited the WiFi transport), while a target inside the Tailscale CGNAT range is reached through the system default network, i.e. the VPN tunnel
-9. Phone text (voice or typed) streams to the desktop in real time; with several paired PCs it is sent only to the one selected under More → Device selection (shadow deltas and Auto Enter follow the same target), and a late ACK from another device cannot clear the input
-10. The desktop pastes via the clipboard and emits an Enter when needed; Linux X11 uses the normal Ctrl+V path, while GNOME Wayland uses the RemoteDesktop portal keyboard permission
-11. GNOME Wayland always sends a plain Ctrl+V: terminal focus is no longer probed and there is no paste mode switch, so paste behavior is fully deterministic
+9. Only the selected PC receives text, speech increments and Auto Enter. The phone checks the device ID during probing and again when opening the session.
+10. Desktop input is serialized across clients. It restores the previous clipboard text only if the clipboard still holds the text Voicing wrote. Pausing sync invalidates queued work.
+11. Optional `request_id` and `applied` fields identify each receipt and its result. Legacy peers still use ordered acknowledgements on each connection. Only confirmation for the current target and unmodified draft can clear it.
 
 ## Development
 
@@ -140,7 +140,7 @@ pip install -r requirements.txt
 python voice_coding.py --dev
 
 # Android
-cd android/voice_coding
+cd ../android/voice_coding
 flutter pub get
 flutter run
 ```
@@ -152,7 +152,10 @@ Voicing/
 ├── pc/                          # Desktop (Python + PyQt5)
 │   ├── voice_coding.py          # Entry, tuning and compatibility façade
 │   ├── network_interfaces.py    # NIC discovery/filtering, address snapshot cache
-│   ├── voicing_server.py        # WebSocket server, client registry, sync broadcast
+│   ├── voicing_server.py        # WebSocket listeners and broadcasts
+│   ├── client_registry.py       # Connection diagnostics
+│   ├── voicing_messages.py      # Message validation, input scheduling and receipts
+│   ├── assets/config.yaml       # Desktop runtime defaults
 │   ├── tray_ui.py               # Tray icon and menus (native QMenu on Linux)
 │   ├── qr_dialog.py             # QR dialog and scan-success overlay
 │   ├── voicing_tuning.py        # All tunables, VOICING_* env overrides
@@ -168,7 +171,16 @@ Voicing/
 ├── android/voice_coding/        # Android (Flutter)
 │   ├── lib/
 │   │   ├── main.dart            # UI layer, More menu and device-selection submenu
-│   │   ├── menu_cell.dart       # Independent bubble cell shared by More and Device menus
+│   │   ├── app_settings.dart    # Read and validate phone configuration
+│   │   ├── manual_server_dialog.dart # Manual address entry
+│   │   ├── menu_cell.dart       # Shared menu rows
+│   │   ├── glass_surface.dart   # Cool highlights and reflections
+│   │   ├── device_name_dialog.dart # Local device name editor
+│   │   ├── device_directory.dart # Device identity, ordering and queued storage
+│   │   ├── device_link.dart     # Per-PC session and handshake checks
+│   │   ├── pairing.dart         # QR parsing and validation
+│   │   ├── qr_scanner.dart      # Camera and scan feedback
+│   │   ├── text_delivery.dart   # Drafts, speech and receipts
 │   │   ├── voicing_connection_controller.dart  # Connection state machine
 │   │   ├── voicing_protocol.dart               # Protocol constants
 │   │   ├── saved_server.dart    # Paired-PC persistence (schema v3 device list, v2 address book)
@@ -179,7 +191,10 @@ Voicing/
 │   │   ├── voicing_websocket.dart # Android WiFi-bound WebSocket / Dart fallback
 │   │   ├── app_theme.dart       # Theme and design tokens
 │   │   └── app_logger.dart      # Logging wrapper
-│   └── pubspec.yaml             # Flutter dependencies
+│   ├── assets/config.yaml       # Speech, scanning and logging settings
+│   ├── android/app/src/main/kotlin/com/voicecoding/app/ # Activity, NativeSockets and NetworkSnapshots
+│   ├── tool/verify_apk.py       # Check packaged version, config and icon glyphs
+│   └── pubspec.yaml             # Flutter dependencies and app version
 ├── protocol/                    # Shared protocol contract
 │   └── voicing_protocol_contract.json
 ├── .github/workflows/
@@ -191,35 +206,25 @@ Voicing/
 
 ### Build & release
 
-Production releases run through GitHub Actions and build three platforms (Android / Windows / Linux); the macOS job was removed, so official releases no longer produce a macOS DMG. A tag release publishes the four build artifacts (`voicing.apk`, `voicing-windows-x64.exe`, `voicing-linux-amd64.deb`, `voicing-linux-x86_64`) plus `SHA256SUMS.txt`:
+Update `pubspec.yaml` and `APP_VERSION` together, add a bilingual `CHANGELOG.md` entry and push to `main`. Start the release with the following command.
 
 ```bash
-git tag v2.10.9
-git push origin v2.10.9
+gh workflow run release.yml --ref main --repo kevinlasnh/Voicing
 ```
 
-Manual builds use the `workflow_dispatch` trigger from the Actions page (Build And Release → Run workflow) or:
-
-```bash
-gh workflow run release.yml --ref main
-```
-
-A manual run publishes a fresh GitHub Release automatically: it derives the version from the repository version files (`pubspec.yaml` / `APP_VERSION`, never from a branch name), creates tag `vX.Y.Z` at the built commit, and uploads the APK, Linux DEB, Linux standalone binary and `SHA256SUMS.txt` to that Release. Workflow artifacts (`android-apk`, `linux-deb`, `linux-bin`) are still kept on the run page. Manual releases do not build a Windows EXE; tag-push releases keep it.
+A manual run tags the built commit as `vX.Y.Z` and publishes `voicing.apk`, `voicing-linux-amd64.deb`, `voicing-linux-x86_64` and `SHA256SUMS.txt`. The Android job verifies the packaged version, configuration and icon glyphs. Tag-push releases also include the Windows EXE.
 
 Local debug builds:
 
 ```bash
 # Windows
-cd pc && pyinstaller --onefile --windowed --name=Voicing \
-  --icon=assets/icon.ico --add-data "assets;assets" voice_coding.py
+cd pc && pyinstaller --onefile --windowed --name=Voicing --icon=assets/icon.ico --add-data "assets;assets" voice_coding.py
 
 # macOS (.app bundle — source build only; no longer produced by official CI/Release)
-cd pc && pyinstaller --windowed --name=Voicing \
-  --icon=assets/icon.icns --add-data "assets:assets" voice_coding.py
+cd pc && pyinstaller --windowed --name=Voicing --icon=assets/icon.icns --add-data "assets:assets" voice_coding.py
 
 # Linux
-cd pc && pyinstaller --onefile --name=Voicing \
-  --add-data "assets:assets" voice_coding.py
+cd pc && pyinstaller --onefile --name=Voicing --add-data "assets:assets" voice_coding.py
 
 # Android
 cd android/voice_coding && flutter build apk --release
@@ -238,7 +243,7 @@ Note: a local Android release build needs a compatible JDK 17/21 and a valid sig
 6. If the PC is on macOS, make sure Voicing has been restarted after updating to v2.9.4 or later so QR codes no longer prefer a misclassified `en0/en1` interface
 
 **Several PCs share the same WiFi — how do I choose which one receives text?**
-Pair each PC once by scanning its QR code; every scan is added to the paired-device list and the previous PC is not replaced, and the PC you just scanned becomes the current target. All paired PCs keep their own connection. Open More → Device selection (the last entry, below "Scan to connect"), which opens a left-side submenu of independent bubble cells with every paired PC and its live status; the current target stays highlighted (same effect as tapping a menu cell) and long names slowly scroll back and forth. Text, shadow deltas and Auto Enter are then sent only to the selected PC; the header keeps showing only the connection state.
+Scan each PC once and use More → Device selection. New PCs start with the name advertised by the desktop. To identify a PC more easily, long-press `Desktop` and save a name such as `Office PC`. The change applies only to this phone. The PC hostname, identity, open connections and active target are unchanged.
 
 **Local Flutter APK build fails with a Java / Gradle error?**
 If your default Java is 25, `flutter build apk --release` will fail. Install JDK 17/21 and set `org.gradle.java.home=...` in `android/voice_coding/android/local.properties`. Production releases use the Java 17 environment in GitHub Actions.
@@ -250,7 +255,7 @@ Make sure the cursor is in the right input field before you start speaking.
 That is expected. Voicing now always sends a plain Ctrl+V, and terminal emulators do not treat Ctrl+V as paste by default. Use the terminal's own shortcut (for example Ctrl+Shift+V in GNOME Terminal or Ghostty) to paste inside a terminal.
 
 **Does Auto-start work on Linux?**
-On Ubuntu GNOME, yes. Voicing writes `~/.config/autostart/voicing.desktop` and GNOME launches it after login. On GNOME Wayland, the app can auto-start, but the RemoteDesktop keyboard permission is still controlled by GNOME; approve the prompt after login or app start if it appears.
+On GNOME X11, Voicing uses `$XDG_CONFIG_HOME/autostart/voicing.desktop`, normally `~/.config/autostart/voicing.desktop`. It allows up to eight seconds for the tray host to appear at login. Check that the desktop supports tray icons.
 
 **Where are the logs?**
 Open the tray icon menu → "Open log".

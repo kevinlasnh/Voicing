@@ -79,8 +79,7 @@ class RaceOutcome {
   final Duration attemptElapsed;
 
   @override
-  String toString() =>
-      '${candidate.ip} won in ${elapsed.inMilliseconds}ms '
+  String toString() => '${candidate.ip} won in ${elapsed.inMilliseconds}ms '
       '(attempt ${attemptElapsed.inMilliseconds}ms)';
 }
 
@@ -180,7 +179,14 @@ class RaceHandle {
 /// 该类不依赖任何真实网络；[RaceAttempt] 由调用方注入，单元测试用 fake 与
 /// 极短 Duration 驱动。
 class ConnectionRace {
-  const ConnectionRace({this.tuning = const ConnectionTuning()});
+  const ConnectionRace({
+    this.tuning = const ConnectionTuning(),
+    this.stopwatchFactory = Stopwatch.new,
+  });
+
+  // 每次竞速独享单调时钟。测试将它和计时器放在同一虚拟时间轴，
+  // 生产环境仍不受系统时间调整或时区变化影响。
+  final Stopwatch Function() stopwatchFactory;
 
   final ConnectionTuning tuning;
 
@@ -196,6 +202,7 @@ class ConnectionRace {
   }) {
     final completer = Completer<ConnectionRaceResult>();
     final run = _RaceRun(
+      stopwatch: stopwatchFactory(),
       tuning: tuning,
       candidates: List<String>.of(candidates),
       attempt: attempt,
@@ -234,6 +241,7 @@ class _ActiveAttempt {
 
 class _RaceRun {
   _RaceRun({
+    required Stopwatch stopwatch,
     required this.tuning,
     required this.candidates,
     required this.attempt,
@@ -244,7 +252,7 @@ class _RaceRun {
     required this.onAttemptStarted,
     required this.onAttemptFailed,
     required this.onWinner,
-  });
+  }) : _stopwatch = stopwatch..start();
 
   final ConnectionTuning tuning;
   final List<String> candidates;
@@ -257,10 +265,12 @@ class _RaceRun {
   final RaceAttemptFailedCallback? onAttemptFailed;
   final RaceWinnerCallback? onWinner;
 
-  final Stopwatch _stopwatch = Stopwatch()..start();
+  final Stopwatch _stopwatch;
   final List<RaceFailure> _failures = <RaceFailure>[];
   final Map<int, _ActiveAttempt> _active = <int, _ActiveAttempt>{};
-  final List<Timer> _staggerTimers = <Timer>[];
+  // 整次竞速只会等待同一个「下一候选」。多路先后失败时复用一个唤醒点，
+  // 避免每次 _pump 再排一组同刻回调，取消时也只需撤销一只定时器。
+  Timer? _staggerTimer;
   Timer? _budgetTimer;
   int _nextIndex = 0;
   bool _finished = false;
@@ -285,18 +295,19 @@ class _RaceRun {
       cancel();
       return;
     }
-    while (_active.length < tuning.raceWidth && _nextIndex < candidates.length) {
+    while (
+        _active.length < tuning.raceWidth && _nextIndex < candidates.length) {
       final launchDelay = tuning.raceStagger * _nextIndex;
       final elapsed = _stopwatch.elapsed;
       if (launchDelay > elapsed) {
-        final timer = Timer(launchDelay - elapsed, () {
-          if (!_finished) {
-            _pump();
-          }
+        _staggerTimer ??= Timer(launchDelay - elapsed, () {
+          _staggerTimer = null;
+          _pump();
         });
-        _staggerTimers.add(timer);
         return;
       }
+      _staggerTimer?.cancel();
+      _staggerTimer = null;
       final index = _nextIndex;
       _nextIndex++;
       _launch(index);
@@ -465,10 +476,8 @@ class _RaceRun {
   void _cancelAllResources() {
     _budgetTimer?.cancel();
     _budgetTimer = null;
-    for (final timer in _staggerTimers) {
-      timer.cancel();
-    }
-    _staggerTimers.clear();
+    _staggerTimer?.cancel();
+    _staggerTimer = null;
     final activeAttempts = List<_ActiveAttempt>.of(_active.values);
     _active.clear();
     for (final active in activeAttempts) {

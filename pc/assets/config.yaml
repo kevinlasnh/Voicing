@@ -1,0 +1,31 @@
+# 只读默认值随 assets 一起打包，部署后仍可用同名 VOICING_* 环境变量覆盖。
+# 文本注入
+AUTO_ENTER_SETTLE_DELAY_SEC: 0.35   # Enter 前等待目标应用消费 paste 的静默期
+TEXT_INPUT_RESTORE_DELAY_SEC: 0.1   # 恢复原剪贴板前的等待
+# 网络接口快照：TTL 内所有调用方（Qt 定时器 + server 监听循环 + QR）共享一次枚举
+NETWORK_SNAPSHOT_TTL_SEC: 1.5
+NETWORK_SNAPSHOT_POLL_SEC: 0.5      # server 监听循环单次轮询间隔
+REBIND_CONFIRMATIONS: 2             # 同一新地址快照需连续确认的「新枚举次数」才重绑
+TAILSCALE_PROBE_TTL_SEC: 5.0        # tailscale CLI 结果缓存（子进程 ~8ms，单独缩短频率）
+TAILSCALE_PROBE_TIMEOUT_SEC: 3.0
+SERVER_RETRY_DELAY_SEC: 2.0         # 无可用监听地址时的重试间隔
+# 退出/生命周期：关闭监听最多等多久；进程退出前最多等 server 线程多久
+SERVER_SHUTDOWN_TIMEOUT_SEC: 2.0
+APP_EXIT_JOIN_TIMEOUT_SEC: 3.0
+# WebSocket：协议层心跳只用于尽快发现死连接，App 层 ping/pong 契约不变
+WS_PING_INTERVAL_SEC: 20.0
+WS_PING_TIMEOUT_SEC: 10.0
+WS_CLOSE_TIMEOUT_SEC: 5.0
+WS_MAX_SIZE_BYTES: 1048576
+# QR 弹窗
+QR_REFRESH_INTERVAL_MS: 5000        # 弹窗可见时的 payload 刷新周期
+QR_PREWARM_DELAY_MS: 250            # 托盘就绪后再预热 QR（不阻塞启动）
+# 托盘
+TRAY_STARTUP_GRACE_MS: 8000       # 登录时等待 GNOME 托盘扩展就绪的最长时间
+TRAY_STARTUP_POLL_MS: 250         # 仅在启动时未找到托盘时检查
+TRAY_ICON_UPDATE_INTERVAL_MS: 850  # 候连状态半周期，亮暗各持续一次
+TRAY_CONNECTION_STABLE_MS: 350     # 单次探测、快速重连不切换成常亮/闪烁
+TRAY_DIM_OPACITY: 0.62             # 暗帧保留轮廓，避免在深色顶栏看似消失
+TRAY_ICON_CACHE_PX: 256             # 预生成图标尺寸
+# 日志
+LOG_INTERFACE_ENUMERATIONS: true    # 每次真实枚举打 DEBUG 耗时日志

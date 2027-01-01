@@ -3,7 +3,7 @@
 线程模型：
     * ``run_server`` 在独立线程里跑自己的 asyncio event loop，Qt 主线程通过
       ``run_coroutine_threadsafe`` 把广播投递过来（见装配层 ``voice_coding``）。
-    * 阻塞的文本注入一律 ``asyncio.to_thread``，绝不阻塞 event loop。
+    * 桌面注入由 voicing_messages 在单独工作线程串行执行，不阻塞 event loop。
 
 可观测性（2026-11-20 现场需求）：
     frozen windowed 应用看不到 stdout，因此连接建立/断开/注入结果同时写 logging
@@ -16,155 +16,21 @@ import asyncio
 import functools
 import json
 import logging
-import threading
 import time
-from dataclasses import dataclass
 from typing import Callable, Optional
 
-import websockets
 from websockets.exceptions import ConnectionClosed
 from websockets.server import serve
 
 import network_interfaces
 import voicing_tuning as tuning
-from voicing_protocol import (
-    QR_SCAN_PING_SOURCE,
-    TEXT_SEND_MODE_COMMIT,
-    TEXT_SEND_MODE_SUBMIT,
-    TYPE_PING,
-    TYPE_TEXT,
-    build_ack_message,
-    build_connected_message,
-    build_pong_message,
-    build_sync_disabled_message,
-    build_sync_state_message,
-)
+from client_registry import ClientConnectionRecord, ClientRegistry
+from voicing_messages import ClientServices, process_message
+from voicing_protocol import build_connected_message, build_sync_state_message
 from voicing_state import state
 
 
 LOGGER = logging.getLogger(__name__)
-
-
-# ============================================================
-# 连接注册表 / Client registry
-# ============================================================
-def _format_remote_address(websocket) -> str:
-    remote = getattr(websocket, "remote_address", None)
-    if isinstance(remote, (tuple, list)) and len(remote) >= 2:
-        return f"{remote[0]}:{remote[1]}"
-    return str(remote or "unknown")
-
-
-def _extract_user_agent(websocket) -> str:
-    headers = getattr(websocket, "request_headers", None)
-    if headers is None:
-        return ""
-    try:
-        return str(headers.get("User-Agent", ""))[:120]
-    except Exception:
-        return ""
-
-
-@dataclass
-class ClientConnectionRecord:
-    """单个 WebSocket 客户端的诊断信息。"""
-
-    remote_address: str
-    user_agent: str
-    connected_at: float        # time.monotonic，用于算精确时长
-    connected_at_local: str    # 墙钟时间，便于和日志/手机端对照
-    last_activity: float
-    messages_received: int = 0
-    last_message_type: str = ""
-
-    def connected_duration_sec(self, now: float) -> float:
-        return max(0.0, now - self.connected_at)
-
-    def idle_sec(self, now: float) -> float:
-        return max(0.0, now - self.last_activity)
-
-
-class ClientRegistry:
-    """线程安全的连接注册表；server loop 内使用，诊断日志可随时读取快照。"""
-
-    def __init__(self, clock: Optional[Callable[[], float]] = None) -> None:
-        self._clock = clock or time.monotonic
-        self._lock = threading.Lock()
-        self._clients: dict[object, ClientConnectionRecord] = {}
-
-    def register(self, websocket) -> ClientConnectionRecord:
-        now = self._clock()
-        record = ClientConnectionRecord(
-            remote_address=_format_remote_address(websocket),
-            user_agent=_extract_user_agent(websocket),
-            connected_at=now,
-            connected_at_local=time.strftime("%Y-%m-%d %H:%M:%S"),
-            last_activity=now,
-        )
-        with self._lock:
-            self._clients[websocket] = record
-        return record
-
-    def touch(
-        self,
-        websocket,
-        *,
-        message_type: str = "",
-        message_size: int = 0,
-    ) -> None:
-        del message_size  # 目前只留最近活动，大小进 DEBUG 日志可后续扩展
-        now = self._clock()
-        with self._lock:
-            record = self._clients.get(websocket)
-            if record is None:
-                return
-            record.last_activity = now
-            record.messages_received += 1
-            if message_type:
-                record.last_message_type = message_type
-
-    def unregister(self, websocket) -> Optional[ClientConnectionRecord]:
-        with self._lock:
-            return self._clients.pop(websocket, None)
-
-    def get(self, websocket) -> Optional[ClientConnectionRecord]:
-        with self._lock:
-            return self._clients.get(websocket)
-
-    def snapshot(self) -> list[dict]:
-        now = self._clock()
-        with self._lock:
-            records = list(self._clients.values())
-        return [
-            {
-                "remote_address": record.remote_address,
-                "user_agent": record.user_agent,
-                "connected_at": record.connected_at_local,
-                "connected_duration_sec": round(record.connected_duration_sec(now), 1),
-                "idle_sec": round(record.idle_sec(now), 1),
-                "messages_received": record.messages_received,
-                "last_message_type": record.last_message_type,
-            }
-            for record in records
-        ]
-
-    def __len__(self) -> int:
-        with self._lock:
-            return len(self._clients)
-
-    def __contains__(self, websocket) -> bool:
-        with self._lock:
-            return websocket in self._clients
-
-
-@dataclass(frozen=True)
-class ClientServices:
-    """装配层注入的依赖，便于旧测试继续 patch ``voice_coding.X`` 生效。"""
-
-    type_text: Callable[[str, bool], bool]
-    press_enter_after_settle: Callable[..., bool]
-    get_identity: Callable[[], object]
-    notify_qr_probe: Callable[[str], None]
 
 
 # ============================================================
@@ -179,15 +45,13 @@ async def handle_client(
     """Handle incoming WebSocket connections / 处理传入的 WebSocket 连接。"""
     services = services_factory()
     record = registry.register(websocket)
-    with state.lock:
-        state.connected_clients.add(websocket)
+    state.set_client_online(websocket, True)
     LOGGER.info(
         "WebSocket 客户端已连接: remote=%s ua=%r 在线=%d",
         record.remote_address,
         record.user_agent,
         len(registry),
     )
-    print(f"Client connected: {getattr(websocket, 'remote_address', record.remote_address)}")
 
     disconnect_reason = "normal"
     try:
@@ -203,85 +67,11 @@ async def handle_client(
         )))
 
         async for message in websocket:
-            try:
-                data = json.loads(message)
-                msg_type = data.get("type", "")
-                registry.touch(websocket, message_type=msg_type, message_size=len(message))
-
-                if msg_type == TYPE_TEXT:
-                    # Check if sync is enabled
-                    if not state.sync_enabled:
-                        await websocket.send(json.dumps(build_sync_disabled_message()))
-                        LOGGER.info(
-                            "收到文本但同步已暂停: remote=%s mode=%s",
-                            record.remote_address,
-                            data.get("send_mode", TEXT_SEND_MODE_SUBMIT),
-                        )
-                        continue
-
-                    text = data.get("content", "")
-                    send_mode = data.get("send_mode", TEXT_SEND_MODE_SUBMIT)
-                    auto_enter = data.get("auto_enter", False) and send_mode == TEXT_SEND_MODE_SUBMIT
-                    started = time.perf_counter()
-                    if send_mode == TEXT_SEND_MODE_COMMIT:
-                        entered = False
-                        if data.get("auto_enter", False):
-                            entered = await asyncio.to_thread(services.press_enter_after_settle)
-                        await websocket.send(json.dumps(build_ack_message(
-                            clear_input=entered,
-                        )))
-                        LOGGER.info(
-                            "commit Enter 处理: remote=%s auto_enter=%s clear_input=%s 耗时=%.1fms",
-                            record.remote_address,
-                            data.get("auto_enter", False),
-                            entered,
-                            (time.perf_counter() - started) * 1000,
-                        )
-                    elif text:
-                        # Type the received text (run in thread to avoid blocking event loop)
-                        typed = await asyncio.to_thread(services.type_text, text, auto_enter)
-                        # Send acknowledgment
-                        await websocket.send(json.dumps(build_ack_message(
-                            clear_input=typed and send_mode == TEXT_SEND_MODE_SUBMIT,
-                        )))
-                        LOGGER.info(
-                            "文本注入处理: remote=%s mode=%s chars=%d auto_enter=%s "
-                            "clear_input=%s 耗时=%.1fms",
-                            record.remote_address,
-                            send_mode,
-                            len(text),
-                            auto_enter,
-                            typed and send_mode == TEXT_SEND_MODE_SUBMIT,
-                            (time.perf_counter() - started) * 1000,
-                        )
-                    else:
-                        LOGGER.debug(
-                            "收到空文本消息，按原行为忽略: remote=%s mode=%s",
-                            record.remote_address,
-                            send_mode,
-                        )
-
-                elif msg_type == TYPE_PING:
-                    if data.get("source") == QR_SCAN_PING_SOURCE:
-                        services.notify_qr_probe("qr_scan_probe")
-                    # Respond with pong and current sync state
-                    await websocket.send(json.dumps(build_pong_message(
-                        sync_enabled=state.sync_enabled,
-                    )))
-
-            except json.JSONDecodeError:
-                # If not JSON, treat as plain text
-                registry.touch(websocket, message_type="text(raw)", message_size=len(message))
-                if message.strip() and state.sync_enabled:
-                    started = time.perf_counter()
-                    typed = await asyncio.to_thread(services.type_text, message)
-                    LOGGER.info(
-                        "裸文本注入: remote=%s chars=%d result=%s 耗时=%.1fms",
-                        record.remote_address,
-                        len(message),
-                        typed,
-                        (time.perf_counter() - started) * 1000,
-                    )
+            response = await process_message(
+                message, client=websocket, services=services, record=record, registry=registry,
+            )
+            if response is not None:
+                await websocket.send(json.dumps(response))
 
     except ConnectionClosed as exc:
         disconnect_reason = f"closed code={exc.code} reason={exc.reason!r}"
@@ -293,8 +83,7 @@ async def handle_client(
             disconnect_reason,
         )
     finally:
-        with state.lock:
-            state.connected_clients.discard(websocket)
+        state.set_client_online(websocket, False)
         removed = registry.unregister(websocket)
         duration = time.monotonic() - record.connected_at
         LOGGER.info(
@@ -313,7 +102,6 @@ async def handle_client(
                 removed.last_message_type,
                 removed.idle_sec(time.monotonic()),
             )
-        print(f"Client disconnected: {getattr(websocket, 'remote_address', record.remote_address)}")
 
 
 # ============================================================
@@ -324,29 +112,24 @@ async def broadcast_sync_state(registry: Optional[ClientRegistry] = None) -> tup
 
     单连接 send 失败只记录日志，继续广播给其它客户端；返回 (成功数, 失败数)。
     """
-    clients = list(state.connected_clients)
+    clients = state.client_snapshot()
     if not clients:
         return (0, 0)
 
     message = json.dumps(build_sync_state_message(sync_enabled=state.sync_enabled))
-    sent = 0
-    failed = 0
-    for client in clients:  # 已复制，避免迭代时集合被并发修改
+    async def send_one(client) -> bool:
         try:
             await client.send(message)
-            sent += 1
-        except Exception as exc:  # noqa: BLE001 - 广播失败不扩散
-            failed += 1
-            remote = "unknown"
-            if registry is not None:
-                record = registry.get(client)
-                if record is not None:
-                    remote = record.remote_address
-            LOGGER.warning(
-                "sync_state 广播失败（继续广播其它连接）: remote=%s err=%s",
-                remote,
-                exc,
-            )
+            return True
+        except Exception as exc:  # 单台设备关闭或报错不影响其余连接。
+            record = registry.get(client) if registry is not None else None
+            LOGGER.warning("sync_state 广播失败: remote=%s err=%s",
+                           record.remote_address if record else "unknown", exc)
+            return False
+
+    # 先把所有写入投递出去，缓慢客户端不能拖住其余手机的「同步关闭」提示。
+    sent = sum(await asyncio.gather(*(send_one(client) for client in clients)))
+    failed = len(clients) - sent
     LOGGER.debug(
         "sync_state 广播完成: sync_enabled=%s online=%d sent=%d failed=%d",
         state.sync_enabled,
@@ -410,7 +193,7 @@ class ListenerRebindDecider:
             return False
         self._last_generation = refresh_generation
 
-        candidate = tuple(hosts)
+        candidate = tuple(dict.fromkeys(hosts))
         if set(candidate) == set(self._bound_hosts):
             if self._candidate is not None:
                 LOGGER.info(
@@ -421,7 +204,7 @@ class ListenerRebindDecider:
             self._confirmations = 0
             return False
 
-        if candidate == self._candidate:
+        if self._candidate is not None and set(candidate) == set(self._candidate):
             self._confirmations += 1
         else:
             self._candidate = candidate
@@ -463,7 +246,10 @@ async def _wait_for_stable_network_change(bound_hosts: list[str]) -> Optional[li
     last_logged_version: Optional[int] = None
     while state.running:
         await asyncio.sleep(tuning.NETWORK_SNAPSHOT_POLL_SEC)
-        snapshot = network_interfaces.get_interface_snapshot()
+        if not state.running:
+            return None
+        # 网卡枚举和 tailscale 子进程可能比较慢，心跳、回执和同步广播必须继续。
+        snapshot = await asyncio.to_thread(network_interfaces.get_interface_snapshot)
         latest_hosts = network_interfaces.get_advertised_server_ips_for_snapshot(snapshot)
         if snapshot.version != last_logged_version:
             LOGGER.info(
@@ -526,6 +312,51 @@ async def _close_servers_bounded(
     LOGGER.info("WebSocket server 监听已全部关闭")
 
 
+class ListenerPool:
+    """按 IP 持有监听器。网卡局部变化或某条绑定失败时保留其余健康连接，
+    否则原来的整体 close/rebind 会让可用网络上的所有手机反复掉线。
+    """
+
+    def __init__(self, handler, options: dict):
+        self._handler = handler
+        self._options = options
+        self._listeners: dict[str, object] = {}
+
+    @property
+    def hosts(self) -> list[str]:
+        return list(self._listeners)
+
+    async def reconcile(self, desired: list[str]) -> None:
+        desired = list(dict.fromkeys(desired))
+        previous = self.hosts
+        removed = {host: self._listeners.pop(host) for host in previous if host not in desired}
+        try:
+            for host in desired:
+                if host in self._listeners or not state.running:
+                    continue
+                try:
+                    # Voicing 手机客户端不携带网页 Origin。拒绝网页跨站发起的连接，
+                    # 不影响现有原生客户端；这项限制不代替可信网络或客户端认证。
+                    self._listeners[host] = await serve(
+                        self._handler, host, state.ws_port, origins=[None], **self._options,
+                    )
+                except OSError as exc:
+                    LOGGER.warning("WebSocket 绑定 %s:%d 失败: %s", host, state.ws_port, exc)
+        finally:
+            # 保留发现优先级。先发布能够访问的地址，再有界等待旧连接退出。
+            self._listeners = {
+                host: self._listeners[host] for host in desired if host in self._listeners
+            }
+            if previous != self.hosts:
+                network_interfaces.set_bound_server_ips(self.hosts)
+                LOGGER.info("WebSocket 实际监听: %s 端口=%d",
+                            ", ".join(self.hosts) or "无", state.ws_port)
+                if state.ui_signals is not None and state.running:
+                    state.ui_signals.listeners_changed.emit()
+            if removed:
+                await _close_servers_bounded(list(removed.values()), list(removed))
+
+
 async def start_server(
     *,
     services_factory: Callable[[], ClientServices],
@@ -546,42 +377,31 @@ async def start_server(
         services_factory=services_factory,
         registry=registry,
     )
-    while state.running:
-        bind_hosts = network_interfaces.get_advertised_server_ips(refresh=True)
-        servers = []
-        bound_hosts = []
-        try:
-            for bind_host in bind_hosts:
-                try:
-                    server = await serve(handler, bind_host, state.ws_port, **serve_kwargs)
-                except OSError as e:
-                    LOGGER.error(f"WebSocket 绑定 {bind_host}:{state.ws_port} 失败: {e}")
+    pool = ListenerPool(handler, serve_kwargs)
+    desired = None
+    try:
+        while state.running:
+            try:
+                if desired is None:
+                    desired = await asyncio.to_thread(
+                        network_interfaces.get_advertised_server_ips, refresh=True,
+                    )
+                if not state.running:
+                    break
+                await pool.reconcile(desired)
+                if not pool.hosts:
+                    desired = None
+                    await asyncio.sleep(tuning.SERVER_RETRY_DELAY_SEC)
                     continue
-                servers.append(server)
-                bound_hosts.append(bind_host)
-                print(f"WebSocket server started at ws://{bind_host}:{state.ws_port}")
-
-            if not servers:
-                network_interfaces.set_bound_server_ips([])
-                LOGGER.error(
-                    "没有可监听的物理网络接口，WebSocket server 暂停重试。"
-                )
+                # 与实际 hosts 比较。部分绑定失败时，仅在下一次稳定确认后补绑缺失项。
+                desired = await _wait_for_stable_network_change(pool.hosts)
+            except Exception:
+                LOGGER.exception("监听地址刷新失败，保留健康监听并重试")
+                desired = None
                 await asyncio.sleep(tuning.SERVER_RETRY_DELAY_SEC)
-                continue
-
-            network_interfaces.set_bound_server_ips(bound_hosts)
-            LOGGER.info(
-                "WebSocket server listening on physical interfaces: "
-                f"{', '.join(f'{host}:{state.ws_port}' for host in bound_hosts)}"
-            )
-            await _wait_for_stable_network_change(bound_hosts)
-        except Exception as e:
-            print(f"Server error: {e}")
-            LOGGER.error(f"WebSocket server error: {e}")
-            await asyncio.sleep(tuning.SERVER_RETRY_DELAY_SEC)
-        finally:
-            await _close_servers_bounded(servers, bound_hosts)
-            network_interfaces.set_bound_server_ips([])
+    finally:
+        state.server_loop = None
+        await pool.reconcile([])
 
 
 def _cancel_remaining_tasks(loop: asyncio.AbstractEventLoop) -> None:

@@ -77,18 +77,16 @@ class _AutoScrollTextState extends State<AutoScrollText>
   /// 布局阶段只能测量，不能 setState；把溢出量变化推迟到下一帧，
   /// 再决定启动/停止滚动，避免 build 中触发重建。
   void _scheduleOverflowUpdate(double overflow) {
-    if ((overflow - _overflow).abs() < 0.5) {
+    // 同一帧可能连续经历分屏和键盘布局，以最后一次测量为准。
+    if (_scheduledOverflow != null) {
+      _scheduledOverflow = overflow;
       return;
     }
-    final scheduled = _scheduledOverflow;
-    if (scheduled != null && (scheduled - overflow).abs() < 0.5) {
-      return;
-    }
+    if ((overflow - _overflow).abs() < .5) return;
     _scheduledOverflow = overflow;
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) {
-        return;
-      }
+      if (!mounted) return;
+      final overflow = _scheduledOverflow!;
       _scheduledOverflow = null;
       if ((overflow - _overflow).abs() < 0.5) {
         return;
@@ -109,6 +107,15 @@ class _AutoScrollTextState extends State<AutoScrollText>
   Widget build(BuildContext context) {
     return LayoutBuilder(
       builder: (context, constraints) {
+        // 系统关闭动画时直接显示省略号，读屏仍能读到完整主机名。
+        if (MediaQuery.disableAnimationsOf(context)) {
+          _scheduleOverflowUpdate(0);
+          return Text(widget.text,
+              maxLines: 1,
+              softWrap: false,
+              overflow: TextOverflow.ellipsis,
+              style: widget.style);
+        }
         final viewportWidth = constraints.maxWidth;
         final textWidth = _measureTextWidth(context);
         final overflow = max(0.0, textWidth - viewportWidth);

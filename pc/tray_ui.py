@@ -3,7 +3,7 @@
 不变式（仓库 AGENTS.md）：
     * Linux 使用系统原生 ``QMenu``（``setContextMenu`` + 左键手动 popup），
       Windows/macOS 使用自定义 Fluent Popup；不要把 Linux 右键接回自定义菜单。
-    * 定时器里不做无条件 ``setIcon()``：``update_icon`` 记录当前图标 key，只有
+    * 只有等待手机时运行明暗定时器。``update_icon`` 记录当前图标 key，只有
       状态真正变化才 setIcon（避免 Linux SNI/AppIndicator 宿主反复重建图标闪烁）。
 
 启动性能（2026-11-20）：
@@ -77,6 +77,50 @@ def _notify_sync_state_changed() -> None:
         callback()
     except Exception:  # noqa: BLE001 - UI 线程回调失败不能影响菜单交互
         logging.exception("同步状态广播回调失败")
+
+
+def _report_menu_failure(message: str) -> None:
+    logging.warning(message)
+    if state.tray_icon is not None:
+        state.tray_icon.showMessage("Voicing", message, QSystemTrayIcon.Warning)
+
+
+def _apply_startup(enabled: bool) -> bool:
+    """写完回读，托盘勾选始终与实际系统配置一致。"""
+    saved = set_startup_enabled(enabled)
+    actual = is_startup_enabled()
+    if not saved or actual != enabled:
+        _report_menu_failure("开机自启设置未生效，请查看日志。")
+    return actual
+
+
+def _apply_sync(enabled: bool) -> None:
+    if not state.set_sync_enabled(enabled):
+        return
+    if state.tray_icon is not None:
+        state.tray_icon.refresh_status()
+    _notify_sync_state_changed()
+
+
+def _open_log() -> None:
+    try:
+        if state.log_file and state.log_file.is_file():
+            open_file_in_text_editor(state.log_file)
+        else:
+            directory = get_log_dir()
+            directory.mkdir(parents=True, exist_ok=True)
+            open_file_in_default_app(directory)
+    except OSError:
+        logging.exception("无法调用系统日志查看器")
+        _report_menu_failure("无法打开日志，请检查系统默认文本编辑器。")
+
+
+def _quit_app() -> None:
+    state.running = False
+    state.shutdown_event.set()
+    if state.tray_icon is not None:
+        state.tray_icon.stop()
+    QApplication.quit()
 
 
 def ensure_qr_dialog() -> QRCodeDialog:
@@ -196,15 +240,16 @@ class MenuItemWidget(QWidget):
 
     def mousePressEvent(self, event):
         """鼠标按下 - 显示按压反馈"""
-        self._pressed = True
+        self._pressed = event.button() == Qt.LeftButton
         self.update()
         super().mousePressEvent(event)
 
     def mouseReleaseEvent(self, event):
         """鼠标释放 - 恢复状态并触发点击"""
+        clicked = self._pressed and event.button() == Qt.LeftButton
         self._pressed = False
         self.update()
-        if self.rect().contains(event.pos()):
+        if clicked and self.rect().contains(event.pos()):
             self.clicked.emit()
         super().mouseReleaseEvent(event)
 
@@ -217,11 +262,7 @@ class ModernMenuWidget(QWidget):
         self.setWindowFlags(Qt.FramelessWindowHint | Qt.Popup | Qt.NoDropShadowWindowHint)
         self.setAttribute(Qt.WA_TranslucentBackground)
 
-        # 动画相关
-        self.animation_step = 0
-        self.animation_max_steps = 10  # 约 160ms - 更快更流畅
-        self.animation_timer = QTimer()
-        self.animation_timer.timeout.connect(self.update_animation)
+        # 位移与透明度统一交由 Qt 属性动画；不再保留第二套逐帧定时器。
         self._animation_group = None
 
         self.setup_ui()
@@ -298,7 +339,7 @@ class ModernMenuWidget(QWidget):
         self.setFixedWidth(self.sizeHint().width())
         menu_width = self.width()
         menu_height = self.height()
-        screen = QApplication.primaryScreen()
+        screen = QApplication.screenAt(tray_pos) or QApplication.primaryScreen()
         available_geometry = screen.availableGeometry() if screen else None
 
         shadow = self.layout().contentsMargins()
@@ -324,11 +365,6 @@ class ModernMenuWidget(QWidget):
             target_y = max(min_y, min(target_y, max_y))
             animation_start_y = max(min_y, min(animation_start_y, max_y))
 
-        self.target_y = target_y
-        self.animation_start_y = animation_start_y
-        self.move(x, target_y)
-
-        self.animation_step = 0
         self.move(x, animation_start_y)
         self.setWindowOpacity(0.0)
         self.show()
@@ -342,7 +378,6 @@ class ModernMenuWidget(QWidget):
 
     def _start_open_animation(self, x, animation_start_y, target_y):
         """使用 Qt 原生属性动画，避免 Python QTimer 每帧驱动窗口移动。"""
-        self.animation_timer.stop()
         self._stop_animation_group()
 
         pos_anim = QPropertyAnimation(self, b"pos", self)
@@ -369,26 +404,6 @@ class ModernMenuWidget(QWidget):
         self.setWindowOpacity(1.0)
         self._stop_animation_group()
 
-    def update_animation(self):
-        """更新滑入动画"""
-        self.animation_step += 1
-
-        if self.animation_step >= self.animation_max_steps:
-            # 动画结束
-            self.animation_timer.stop()
-            self.move(self.pos().x(), self.target_y)
-            self.setWindowOpacity(1.0)
-        else:
-            # 缓动
-            progress = self.animation_step / self.animation_max_steps
-            eased = 1 - pow(1 - progress, 2)  # easeOutQuad
-
-            current_y = self.animation_start_y + (self.target_y - self.animation_start_y) * eased
-            self.move(self.pos().x(), int(current_y))
-
-            # 淡入
-            self.setWindowOpacity(min(1.0, eased * 1.5))
-
     def update_state(self):
         """更新菜单状态"""
         self.sync_btn.update_toggle_status(state.sync_enabled)
@@ -396,31 +411,17 @@ class ModernMenuWidget(QWidget):
 
     def toggle_sync(self):
         """切换同步状态"""
-        new_state = not self.sync_btn.is_checked
-        state.sync_enabled = new_state
-        self.sync_btn.update_toggle_status(new_state)
-        # 更新托盘图标
-        if state.tray_icon:
-            update_tray_icon_pyqt(state.tray_icon)
+        _apply_sync(not state.sync_enabled)
+        self.sync_btn.update_toggle_status(state.sync_enabled)
         self.close_with_animation()
-        _notify_sync_state_changed()
 
     def toggle_startup(self):
-        """切换开机自启"""
-        new_state = not self.startup_btn.is_checked
-        set_startup_enabled(new_state)
-        self.startup_btn.update_toggle_status(new_state)
+        self.startup_btn.update_toggle_status(_apply_startup(not is_startup_enabled()))
         self.close_with_animation()
 
     def open_log(self):
-        """打开日志文件"""
         self.close_with_animation()
-        if state.log_file and state.log_file.exists():
-            open_file_in_text_editor(state.log_file)
-        else:
-            log_dir = get_log_dir()
-            log_dir.mkdir(parents=True, exist_ok=True)
-            open_file_in_default_app(log_dir)
+        _open_log()
 
     def show_qr_dialog(self):
         """显示 QR 码弹窗"""
@@ -429,14 +430,10 @@ class ModernMenuWidget(QWidget):
         ensure_qr_dialog().show_from(anchor)
 
     def quit_app(self):
-        """退出应用"""
-        state.running = False
-        state.shutdown_event.set()
-        QApplication.quit()
+        _quit_app()
 
     def close_with_animation(self):
         """关闭动画"""
-        self.animation_timer.stop()
         self._stop_animation_group()
         self.close()
 
@@ -478,55 +475,49 @@ class ModernTrayIcon(QSystemTrayIcon):
         # （Linux SNI/AppIndicator 宿主每次 setIcon 都可能重建图标导致闪烁）
         self._current_icon_key = None
         self._init_icon_cache()
-        # 菜单控件惰性创建：
-        #   * Windows/macOS 需要自定义 Popup 菜单，必须启动时创建并预热；
-        #   * Linux 只用系统原生 QMenu，自定义菜单控件仅作为回调/状态容器，
-        #     不参与渲染。推迟到首次触发热路径（右键弹菜单/点击菜单项）再创建，
-        #     实测省下 ~23ms 启动时间，且不改变任何入口行为。
-        self.menu_widget = None
-        if get_platform() != "linux":
-            self.menu_widget = ModernMenuWidget()
-            # 预热渲染：强制 Qt 提前编译 stylesheet 和计算布局
-            self.menu_widget.move(-10000, -10000)
-            self.menu_widget.show()
-            QTimer.singleShot(50, self.menu_widget.hide)
-        # 2026-11-20：QR 弹窗创建 + 首帧 pixmap 生成（实测 ~45ms）从启动热路径移出，
-        # 推迟到事件循环启动后（托盘就绪之后）再预热；首次点开 QR 时通常已完成。
-        QTimer.singleShot(tuning.QR_PREWARM_DELAY_MS, self._prewarm_qr_dialog)
+        # 只在连接集合稳定后切换状态，过滤探测 socket 和瞬时断线。
+        # 两个定时器均归属托盘对象，销毁或退出后不再触发悬空回调。
+        self._connection_timer = QTimer(self)
+        self._connection_timer.setSingleShot(True)
+        self._connection_timer.setInterval(tuning.TRAY_CONNECTION_STABLE_MS)
+        self._connection_timer.timeout.connect(self.refresh_status)
+        self._blink_timer = QTimer(self)
+        self._blink_timer.setInterval(tuning.TRAY_ICON_UPDATE_INTERVAL_MS)
+        self._blink_timer.timeout.connect(self._advance_blink)
+        self._waiting = False
+        self._stopped = False
+        self._dim = False
+        self.menu_widget = None if self._uses_native_menu() else ModernMenuWidget()
+        if self.menu_widget is not None:
+            self.menu_widget.ensurePolished()
+            self.menu_widget.layout().activate()
         self.setup_icon()
         self.setup_menu()
-        # 设置悬停提示
-        self.setToolTip("Voicing")
+        self.refresh_status()
+        self._prewarm_timer = QTimer(self)
+        self._prewarm_timer.setSingleShot(True)
+        self._prewarm_timer.timeout.connect(self._prewarm_qr_dialog)
+        self._prewarm_timer.start(tuning.QR_PREWARM_DELAY_MS)
 
-    def _ensure_menu_widget(self) -> ModernMenuWidget:
-        """惰性获取自定义菜单控件（Linux 上只作为回调容器）。"""
-        if self.menu_widget is None:
-            self.menu_widget = ModernMenuWidget()
-        return self.menu_widget
-
-    # Linux 原生菜单项的回调入口：真正执行时才需要自定义菜单控件，
-    # 这样右键菜单本身不会因为创建控件而变慢。
+    # Linux 的原生菜单直接执行同一组动作，不创建隐藏 Popup 或依赖其勾选副本。
     def _menu_show_qr_dialog(self):
-        self._ensure_menu_widget().show_qr_dialog()
+        ensure_qr_dialog().show_from(QCursor.pos())
 
-    def _menu_toggle_sync(self):
-        # 惰性创建的自定义菜单控件初始为默认勾选态，先把真实 state 同步进去，
-        # 否则在「已暂停」状态下点击原生菜单会算错新状态（会变成再次暂停）。
-        widget = self._ensure_menu_widget()
-        widget.update_state()
-        widget.toggle_sync()
+    def _menu_toggle_sync(self, checked=None):
+        _apply_sync(not state.sync_enabled if checked is None else checked)
+        self.native_sync_action.setChecked(state.sync_enabled)
+        if self is not state.tray_icon:
+            self.refresh_status()
 
-    def _menu_toggle_startup(self):
-        widget = self._ensure_menu_widget()
-        widget.update_state()
-        widget.toggle_startup()
+    def _menu_toggle_startup(self, checked=None):
+        wanted = not is_startup_enabled() if checked is None else checked
+        self.native_startup_action.setChecked(_apply_startup(wanted))
 
     def _menu_open_log(self):
-        self._ensure_menu_widget().open_log()
+        _open_log()
 
     def _menu_quit_app(self):
-        self._ensure_menu_widget().quit_app()
-
+        _quit_app()
 
     def _prewarm_qr_dialog(self):
         """预热 QR 弹窗：只在还没有弹窗时做一次，失败不影响托盘。"""
@@ -535,16 +526,10 @@ class ModernTrayIcon(QSystemTrayIcon):
         try:
             dialog = QRCodeDialog()
             dialog._populate_content()
-            if get_platform() == "linux":
-                # Wayland 禁止客户端自由定位顶层窗口，show() + move(-10000,-10000)
-                # 会让窗口短暂可见地闪在屏幕左上角。这里只做样式与布局预热，不 show。
-                dialog.ensurePolished()
-                if dialog.layout() is not None:
-                    dialog.layout().activate()
-            else:
-                dialog.move(-10000, -10000)
-                dialog.show()
-                QTimer.singleShot(50, dialog.hide)
+            # 预热只计算内容和布局。延迟 hide 可能关掉用户刚主动打开的窗口。
+            dialog.ensurePolished()
+            if dialog.layout() is not None:
+                dialog.layout().activate()
             state.qr_dialog = dialog
             logging.debug("QR 弹窗预热完成")
         except Exception:  # noqa: BLE001 - 预热失败时首次点击仍会懒加载
@@ -571,12 +556,12 @@ class ModernTrayIcon(QSystemTrayIcon):
         # 缓存：暗淡状态（闪烁用）
         dim = base.copy()
         alpha = dim.split()[3]
-        alpha = alpha.point(lambda x: int(x * 0.4))
+        alpha = alpha.point(lambda x: round(x * tuning.TRAY_DIM_OPACITY))
         dim.putalpha(alpha)
         self._icon_cache['dim'] = self._pil_to_qicon(dim)
 
         # 缓存：灰度状态（暂停用）
-        r, g, b, a = base.split()
+        a = base.getchannel("A")
         gray = base.convert('L')
         paused = Image.merge('RGBA', (gray, gray, gray, a))
         self._icon_cache['paused'] = self._pil_to_qicon(paused)
@@ -605,7 +590,7 @@ class ModernTrayIcon(QSystemTrayIcon):
 
     def setup_menu(self):
         """设置菜单"""
-        # 不使用 QMenu，而是自定义菜单
+        # Linux 集成桌面宿主，其余平台保留 Fluent 弹窗。
         self.activated.connect(self.on_tray_activated)
         if get_platform() == "linux":
             self._setup_native_context_menu()
@@ -642,14 +627,8 @@ class ModernTrayIcon(QSystemTrayIcon):
         self.setContextMenu(self.native_menu)
 
     def _sync_native_context_menu_state(self):
-        # 不在这里创建自定义菜单控件：Linux 原生菜单的勾选状态直接读 state，
-        # 避免每次右键都检查/构造一个不参与渲染的窗口。
-        if self.menu_widget is not None:
-            self.menu_widget.update_state()
-        if hasattr(self, "native_sync_action"):
-            self.native_sync_action.setChecked(state.sync_enabled)
-        if hasattr(self, "native_startup_action"):
-            self.native_startup_action.setChecked(is_startup_enabled())
+        self.native_sync_action.setChecked(state.sync_enabled)
+        self.native_startup_action.setChecked(is_startup_enabled())
 
     @staticmethod
     def _uses_native_menu():
@@ -691,8 +670,9 @@ class ModernTrayIcon(QSystemTrayIcon):
 
     def _popup_native_menu(self):
         """弹出 Linux 原生托盘菜单，并同步开关状态。"""
-        self._sync_native_context_menu_state()
-        self.native_menu.popup(QCursor.pos())
+        # popup 本身会触发 aboutToShow，避免左击重复读配置、双击重复重定位。
+        if not self.native_menu.isVisible():
+            self.native_menu.popup(QCursor.pos())
 
     def show_custom_menu(self):
         """显示自定义菜单"""
@@ -703,40 +683,76 @@ class ModernTrayIcon(QSystemTrayIcon):
         pos = QCursor.pos()
         self.menu_widget.show_at_position(pos)
 
-    def update_icon(self, status, dim=False):
-        """更新图标状态 - 使用缓存的图标，仅在目标图标真正变化时才 setIcon。
+    def connections_changed(self):
+        """收到 asyncio 的排队信号后只做防抖，不在探测帧间临时改图标。"""
+        if not self._stopped:
+            self._connection_timer.start()
 
-        Linux SNI/AppIndicator 宿主每次 setIcon 都可能重建图标导致托盘闪烁，
-        因此记录当前生效的图标键，状态未变时跳过 setIcon。
-
-        Args:
-            status: 未使用，保留兼容
-            dim: 是否为暗淡状态（用于闪烁效果）
-        """
-        if not state.sync_enabled:
-            # 暂停状态
-            icon_key = 'paused'
-        elif len(state.connected_clients) == 0 and dim:
-            # 等待连接 + 暗淡状态
-            icon_key = 'dim'
+    def refresh_status(self):
+        """用户开关立即生效。每次进入候连都从亮帧开始，刷新不推进闪烁相位。"""
+        if self._stopped:
+            return
+        self._connection_timer.stop()
+        enabled, count = state.tray_snapshot()
+        waiting = enabled and count == 0
+        if waiting != self._waiting:
+            self._waiting = waiting
+            self._dim = False
+            if waiting:
+                self._blink_timer.start()
+            else:
+                self._blink_timer.stop()
+        if not enabled:
+            label = "同步已暂停"
+        elif waiting:
+            label = "等待手机连接"
         else:
-            # 正常状态（已连接或等待连接的亮状态）
-            icon_key = 'normal'
-        if icon_key != self._current_icon_key:
-            self._current_icon_key = icon_key
-            self.setIcon(self._icon_cache[icon_key])
+            label = f"已连接 · {count} 个连接"
+        tip = f"Voicing · {label}"
+        if self.toolTip() != tip:
+            self.setToolTip(tip)
+        if hasattr(self, "native_sync_action"):
+            self.native_sync_action.setChecked(enabled)
+        self.update_icon((enabled, count), dim=self._dim)
+
+    def _advance_blink(self):
+        if self._stopped or not self._waiting or self._connection_timer.isActive():
+            return
+        # 本地弹出菜单时保持图标稳定，菜单关闭后按原节奏继续。
+        if ((hasattr(self, "native_menu") and self.native_menu.isVisible()) or
+                (self.menu_widget is not None and self.menu_widget.isVisible())):
+            return
+        self._dim = not self._dim
+        self.update_icon((True, 0), dim=self._dim)
+
+    def update_icon(self, status=None, dim=False):
+        """Linux SNI 宿主收到 setIcon 可能重建纹理，相同帧始终复用缓存。"""
+        enabled, count = status if status is not None else state.tray_snapshot()
+        key = "paused" if not enabled else ("dim" if not count and dim else "normal")
+        if key != self._current_icon_key:
+            self.setIcon(self._icon_cache[key])
+            self._current_icon_key = key
+
+    def stop(self):
+        # 菜单退出与 aboutToQuit 都会走到这里，关闭动画和资源只回收一次。
+        if self._stopped:
+            return
+        self._stopped = True
+        self._connection_timer.stop()
+        self._blink_timer.stop()
+        self._prewarm_timer.stop()
+        if hasattr(self, "native_menu"):
+            self.native_menu.hide()
+        if self.menu_widget is not None:
+            self.menu_widget.close_with_animation()
+        if state.qr_dialog is not None:
+            state.qr_dialog.close_with_animation()
+        self.hide()
 
 
 def update_tray_icon_pyqt(tray_icon):
-    """更新 PyQt5 托盘图标状态"""
-    # 判断是否需要闪烁（等待连接状态）
-    if state.sync_enabled and len(state.connected_clients) == 0:
-        # 等待连接 - 切换闪烁状态
-        state.blink_state = not state.blink_state
-        tray_icon.update_icon(None, dim=state.blink_state)
-    else:
-        # 其他状态 - 正常更新
-        tray_icon.update_icon(None, dim=False)
+    """兼容入口：只同步业务状态，闪烁节奏由托盘自己的定时器维护。"""
+    tray_icon.refresh_status()
 
 
 # ============================================================

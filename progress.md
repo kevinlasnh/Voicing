@@ -1714,3 +1714,11 @@
 - Action：`gh workflow run release.yml --ref main` → run `49788824135`（head `321fe26`）全绿（Prepare / Build Android APK / Build Linux / Publish success；Windows skipped）；CI `107 tests passed`、`flutter analyze` 0 issue。
 - Release `v2.10.9`：tag 指向 `321fe26`；资产 4 项齐全：`voicing.apk` 32,420,560B sha256 `8c0d685a95e6c397…`、`voicing-linux-amd64.deb` 75,806,110B `f6f49b623d3d4757…`、`voicing-linux-x86_64` 76,817,944B `1207dc8ba87fe58c…`、`SHA256SUMS.txt` 255B `5901868f0485a6d4…`；Release 正文含 `[2.10.9]` 英文块。
 - 收口：按红线未下载 APK、未安装 DEB；`dpkg-query` 确认本机 PC 仍为 2.10.7 且 `/opt/voicing/voicing` 进程存活（2825/3827）；手机端由用户自行从 Release 下载新 APK。
+
+## 2027-01-01 11:28:45 +0800 — v2.11.0 双端改进、设备改名与后端分层
+
+- 以 origin/main 16a5a83 为基线，保留扫码配对与多台电脑并发在线。手机长按任意设备可编辑本机名称，清空保存恢复原名。改名不改变目标或连接，删除移入二次确认。保留字体、双列气泡和长名称滚动，改冷色玻璃高光，修正键盘、横屏、扫码、返回和状态提示。
+- Linux 原生菜单按真实状态更新，候连图标亮、暗各 850ms，过滤短连接，连接常亮、暂停灰显。登录时等待托盘扩展，二维码只列可用监听，保留已配对身份与原自启配置。
+- 拆分设备目录、握手、输入回执、原生网络与套接字，桌面拆分监听池、连接记录和输入队列。串行注入，保护用户新剪贴板内容。更新协议契约、双端配置、两组双语 README、CHANGELOG 和成品检查。
+- 本地编译及 Flutter analyze 通过。全部 14 个 Flutter 测试文件预编译后与 Python 并行执行，137 + 162 个用例，实测 3.19 秒。隔离 X11 联调通过。完整 debug APK 构建通过，核对版本 2.11.0+26、配置和 11 个图标字形，未下载或安装手机 APK。
+- 检查准备发布的两个正常触发路径、版本不匹配拒绝和双语说明提取。目录审计 0 ERROR，2 项既有告警为必需的根文档和忽略的构建空目录，未跟踪文件 0。下一步推送、触发发布、核验资产和本机升级。

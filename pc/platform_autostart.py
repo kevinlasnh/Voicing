@@ -1,6 +1,9 @@
 from __future__ import annotations
 
+import configparser
+import logging
 import os
+import tempfile
 import plistlib
 import sys
 from pathlib import Path
@@ -43,10 +46,21 @@ def is_startup_enabled() -> bool:
         if platform_name == "darwin":
             return _get_launch_agent_path().exists()
 
-        return _get_linux_autostart_path().exists()
+        # GNOME 可以保留 .desktop 文件但将其标为禁用。直接看文件是否存在
+        # 会把关闭的自启动画成已勾选，下一次点击还会删错配置。
+        config = configparser.ConfigParser(interpolation=None, strict=False)
+        with _get_linux_autostart_path().open(encoding="utf-8") as handle:
+            config.read_file(handle)
+        entry = config["Desktop Entry"]
+        return (
+            entry.get("Type") == "Application" and bool(entry.get("Exec", "").strip())
+            and not entry.getboolean("Hidden", fallback=False)
+            and entry.getboolean("X-GNOME-Autostart-enabled", fallback=True)
+        )
     except FileNotFoundError:
         return False
     except Exception:
+        logging.exception("读取开机自启设置失败")
         return False
 
 
@@ -91,26 +105,33 @@ def set_startup_enabled(enabled: bool) -> bool:
         if enabled:
             path.parent.mkdir(parents=True, exist_ok=True)
             command = get_launch_command()
-            path.write_text(
-                "\n".join(
-                    [
-                        "[Desktop Entry]",
-                        "Type=Application",
-                        "Name=Voicing",
-                        f"Exec={_format_desktop_exec(command)}",
-                        f"TryExec={_escape_desktop_arg(command[0])}",
-                        "OnlyShowIn=GNOME;",
-                        "X-GNOME-Autostart-enabled=true",
-                        "Terminal=false",
-                    ]
-                )
-                + "\n",
-                encoding="utf-8",
-            )
+            content = "\n".join(
+                [
+                    "[Desktop Entry]",
+                    "Type=Application",
+                    "Name=Voicing",
+                    f"Exec={_format_desktop_exec(command)}",
+                    f"TryExec={_escape_desktop_arg(command[0])}",
+                    "OnlyShowIn=GNOME;",
+                    "X-GNOME-Autostart-enabled=true",
+                    "Terminal=false",
+                ]
+            ) + "\n"
+            # 只有完整文件落盘后才替换旧设置；写入中断时 GNOME 仍能读取原文件。
+            with tempfile.NamedTemporaryFile(dir=path.parent, mode="w", encoding="utf-8",
+                                             delete=False) as handle:
+                temporary = Path(handle.name)
+                try:
+                    handle.write(content)
+                    handle.close()
+                    temporary.replace(path)
+                finally:
+                    temporary.unlink(missing_ok=True)
         else:
             path.unlink(missing_ok=True)
         return True
     except Exception:
+        logging.exception("更新开机自启设置失败: enabled=%s", enabled)
         return False
 
 
@@ -119,7 +140,10 @@ def _get_launch_agent_path() -> Path:
 
 
 def _get_linux_autostart_path() -> Path:
-    return Path.home() / ".config" / "autostart" / "voicing.desktop"
+    root = Path(os.environ.get("XDG_CONFIG_HOME", ""))
+    if not root.is_absolute():
+        root = Path.home() / ".config"
+    return root / "autostart" / "voicing.desktop"
 
 
 def _format_windows_command(parts: list[str]) -> str:

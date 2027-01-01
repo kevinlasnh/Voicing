@@ -58,6 +58,13 @@
       ]
     }
   },
+  "optional_fields": {
+    "text": ["request_id"],
+    "ack": ["request_id", "applied"],
+    "sync_disabled": ["request_id"],
+    "ping": ["source"]
+  },
+  "text_send_modes": ["submit", "shadow", "commit"],
   "qr_payload": {
     "required_fields": [
       "v",

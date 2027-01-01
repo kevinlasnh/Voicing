@@ -1,82 +1,26 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:io';
 
 import 'package:flutter/widgets.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'app_logger.dart';
+import 'app_settings.dart';
 import 'connection_race.dart';
 import 'connection_recovery_policy.dart';
 import 'connection_tuning.dart';
+import 'device_directory.dart';
+import 'device_link.dart';
 import 'network_profile.dart';
+import 'pairing.dart';
 import 'saved_server.dart';
 import 'server_address_book.dart';
+import 'text_delivery.dart';
 import 'voicing_protocol.dart';
 import 'voicing_websocket.dart';
 
-/// 建链工厂（可注入接缝）。
-///
-/// 默认使用生产实现 [VoicingWebSocketConnector.connect]；单元测试注入 fake
-/// channel 即可完全脱离真实 socket。探测与正式连接都走同一条工厂，因此测试
-/// 可以用「同一 IP 第 N 次连接返回什么」来驱动完整流程。
-typedef VoicingChannelFactory = VoicingWebSocketChannel Function(
-  Uri uri, {
-  Duration? connectTimeout,
-  bool preferNativeWifi,
-});
-
-/// 单台已配对设备的只读 UI 状态（2026-11-22 多设备新增）。
-///
-/// 「设备选择」子菜单直接消费这个列表：每台设备带自己的连接状态、同步状态，
-/// 以及它是否是当前发送目标（[isActive]）。
-class PairedDeviceState {
-  const PairedDeviceState({
-    required this.server,
-    required this.status,
-    required this.isActive,
-    required this.syncEnabled,
-  });
-
-  final SavedServer server;
-  final ConnectionStatus status;
-  final bool isActive;
-  final bool syncEnabled;
-
-  String get deviceKey => server.deviceKey;
-  String get displayName => server.displayName;
-  bool get connected => status == ConnectionStatus.connected;
-}
-
-/// 单台设备的运行时连接句柄（2026-11-22 多设备重构）。
-///
-/// 旧实现把「一台设备」的全部状态（channel/心跳/重连 timer/竞速句柄/
-/// generation）摊在 controller 的成员变量里；多设备后每台设备各持一份，
-/// 互不干扰。generation 只在本设备内递增，用来丢弃旧 socket / 旧竞速回调。
-class _DeviceLink {
-  _DeviceLink({required this.server}) : currentIp = server.ip;
-
-  SavedServer server;
-
-  /// 最近一次用于建链的候选地址（竞速 winner / 正式连接地址）。
-  String currentIp;
-
-  ConnectionStatus status = ConnectionStatus.disconnected;
-  bool syncEnabled = true;
-  VoicingWebSocketChannel? channel;
-  StreamSubscription<dynamic>? subscription;
-  int generation = 0;
-  int reconnectAttempt = 0;
-  Timer? reconnectTimer;
-  RaceHandle? race;
-  DateTime? lastPong;
-  DateTime? connectedSince;
-  DateTime? connectStartedAt;
-  bool disposed = false;
-
-  String get deviceKey => server.deviceKey;
-  bool get connected => status == ConnectionStatus.connected;
-}
+export 'device_directory.dart' show PairedDeviceState;
+export 'device_link.dart' show VoicingChannelFactory;
 
 /// Android 端连接状态机（2026-11-22 升级为多设备并发连接）。
 ///
@@ -89,11 +33,8 @@ class _DeviceLink {
 /// - 文本提交 / shadow 增量 / ack 清空输入全部以活跃设备为准，其它设备的
 ///   ack 不会误清当前输入框。
 /// - 旧单设备存储（schema v1/v2）由 [SavedServerStore.loadSnapshot] 迁移成
-///   设备列表，协议与 QR schema 完全不变，已发布 PC 端无需改动。
+///   设备列表，QR schema 不变；回执编号为可选扩展，兼容旧桌面。
 class VoicingConnectionController extends ChangeNotifier {
-  static const Duration _shadowFinalizeDelay = Duration(milliseconds: 700);
-  static const int _maxSentTextHistory = 20;
-
   VoicingConnectionController({
     ConnectionRecoveryPolicy recoveryPolicy = const ConnectionRecoveryPolicy(
       heartbeatTimeout: Duration(
@@ -113,8 +54,9 @@ class VoicingConnectionController extends ChangeNotifier {
     ConnectionTuning tuning = const ConnectionTuning(),
     NetworkSnapshotProvider? networkSnapshotProvider,
     VoicingChannelFactory channelFactory = VoicingWebSocketConnector.connect,
+    Stopwatch Function() stopwatchFactory = Stopwatch.new,
   })  : _recoveryPolicy = recoveryPolicy,
-        _savedServerStore = savedServerStore,
+        _devices = DeviceDirectory(savedServerStore),
         _tuning = tuning,
         _networkProvider = networkSnapshotProvider ??
             NetworkSnapshotProvider.platform(
@@ -122,35 +64,31 @@ class VoicingConnectionController extends ChangeNotifier {
               snapshotTimeout: tuning.nativeSnapshotTimeout,
             ),
         _channelFactory = channelFactory,
-        _connectionRace = ConnectionRace(tuning: tuning) {
-    textController.addListener(_onTextControllerChanged);
-  }
+        _probe = ConnectionProbe(channelFactory),
+        _connectionRace =
+            ConnectionRace(tuning: tuning, stopwatchFactory: stopwatchFactory);
 
   final TextEditingController textController = TextEditingController();
   final ConnectionRecoveryPolicy _recoveryPolicy;
-  final SavedServerStore _savedServerStore;
+  final DeviceDirectory _devices;
   final ConnectionTuning _tuning;
   final NetworkSnapshotProvider _networkProvider;
   final VoicingChannelFactory _channelFactory;
   final ConnectionRace _connectionRace;
+  final ConnectionProbe _probe;
 
-  /// 设备列表：key = [SavedServer.deviceKey]，value = 该设备的运行时链接。
-  /// 使用 Map 保持配对先后顺序，UI 子菜单按这个顺序展示（稳定不跳动）。
-  final Map<String, _DeviceLink> _links = <String, _DeviceLink>{};
-  String? _activeDeviceKey;
+  // 设备顺序、身份去重与落盘由设备目录负责，连接协调器只读索引。
+  Map<String, DeviceLink> get _links => _devices.links;
+  String? get _activeDeviceKey => _devices.activeKey;
 
   bool _syncEnabledFallback = true;
   bool _autoEnterEnabled = false;
   Timer? _heartbeatTimer;
-  String _lastSentText = '';
-  final List<String> _sentTextHistory = <String>[];
-  int? _recallHistoryIndex;
-  final bool _shadowModeEnabled = true;
-  int _lastSentLength = 0;
-  bool _wasComposing = false;
+  TextDelivery? _delivery;
+  String? _deliveryFeedback;
+  String? get deliveryFeedback => _deliveryFeedback;
   DateTime? _foregroundRecoveryUntil;
   Timer? _foregroundRecoveryTimer;
-  Timer? _shadowFinalizeTimer;
   bool _displayConnectedDuringForegroundRecovery = false;
 
   // 网络画像：初始化时拉取一次，之后订阅原生变化。
@@ -159,10 +97,6 @@ class VoicingConnectionController extends ChangeNotifier {
 
   // QR 并行竞速句柄；同一时刻最多一个。
   RaceHandle? _qrRace;
-
-  // 持久化串行队列：多台设备的成功历史/失败计数可能并发落盘，
-  // 队列保证永远按生成顺序整体写回，不会出现旧快照覆盖新快照。
-  Future<void> _persistQueue = Future<void>.value();
 
   bool _disposed = false;
 
@@ -184,7 +118,7 @@ class VoicingConnectionController extends ChangeNotifier {
       VoicingProtocol.defaultServerIp;
   int get serverPort =>
       _activeLink?.server.port ?? VoicingProtocol.websocketPort;
-  String get lastSentText => _lastSentText;
+  String get lastSentText => _delivery?.lastSentText ?? '';
 
   /// 当前网络画像 Key（空字符串表示未知）；供 UI/日志/测试读取。
   String get currentNetworkKey => _networkSnapshot.networkKey;
@@ -205,56 +139,36 @@ class VoicingConnectionController extends ChangeNotifier {
   bool get qrPairingSucceeded => _qrPairingSucceeded;
   bool get qrPairingFailed => _qrPairingFailed;
 
-  /// 已配对设备列表（配对顺序稳定；含各自连接状态与当前活跃标记）。
-  List<PairedDeviceState> get pairedDevices {
-    final activeKey = _activeDeviceKey;
-    return _links.values
-        .map(
-          (link) => PairedDeviceState(
-            server: link.server,
-            status: link.status,
-            isActive: link.deviceKey == activeKey,
-            syncEnabled: link.syncEnabled,
-          ),
-        )
-        .toList(growable: false);
-  }
+  List<PairedDeviceState> get pairedDevices => _devices.pairedDevices;
 
   int get pairedDeviceCount => _links.length;
   String? get activeDeviceKey => _activeDeviceKey;
 
   SavedServer? get activeDevice => _activeLink?.server;
 
-  /// 活跃设备显示名（未配对时为空字符串），头部状态栏用它提示发往哪台 PC。
+  /// 活跃设备显示名（未配对时为空字符串），输入区下方用它提示发往哪台 PC。
   String get activeDeviceName => _activeLink?.server.displayName ?? '';
 
-  _DeviceLink? get _activeLink {
-    final key = _activeDeviceKey;
-    if (key == null) {
-      return null;
-    }
-    final link = _links[key];
-    if (link == null || link.disposed) {
-      return null;
-    }
-    return link;
-  }
+  DeviceLink? get _activeLink => _devices.activeLink;
 
   // ---------------------------------------------------------------------------
   // QR 扫码配对
   // ---------------------------------------------------------------------------
 
   void enterQrScanMode() {
+    if (_disposed || _qrScanMode) return;
     _qrPairingGeneration++;
     _qrRace?.cancel();
     _qrRace = null;
     _qrScanMode = true;
+    _lastQrCorners = null;
     _qrPairingSucceeded = false;
     _qrPairingFailed = false;
     notifyListeners();
   }
 
   void exitQrScanMode() {
+    if (_disposed || !_qrScanMode) return;
     _qrPairingGeneration++;
     _qrRace?.cancel();
     _qrRace = null;
@@ -266,20 +180,23 @@ class VoicingConnectionController extends ChangeNotifier {
   }
 
   void handleQrDetected(String rawValue, List<Offset> corners) {
+    if (_disposed || !_qrScanMode || _lastQrCorners != null) return;
     try {
-      final map = jsonDecode(rawValue) as Map<String, dynamic>;
-      if (map['v'] != 1 || map['type'] != 'voicing') {
-        AppLogger.info('扫到非 Voicing 二维码: $rawValue');
-        return;
-      }
-      _lastQrCorners = corners;
-      _qrPairingSucceeded = false;
-      _qrPairingFailed = false;
-      notifyListeners();
-      final generation = ++_qrPairingGeneration;
-      unawaited(_completeQrPairing(map, generation));
-    } catch (error) {
-      AppLogger.warning('QR payload 解析失败: $error');
+      pairCode(PairingCode.parse(rawValue), corners);
+    } on FormatException catch (error) {
+      AppLogger.warning('扫码内容无效：${error.message}');
+    }
+  }
+
+  void pairCode(PairingCode code, List<Offset> corners) {
+    if (_disposed || !_qrScanMode || _lastQrCorners != null) return;
+    final generation = ++_qrPairingGeneration;
+    _lastQrCorners = corners;
+    _qrPairingSucceeded = false;
+    _qrPairingFailed = false;
+    notifyListeners();
+    if (!_disposed && generation == _qrPairingGeneration) {
+      unawaited(_completeQrPairing(code, generation));
     }
   }
 
@@ -289,25 +206,18 @@ class VoicingConnectionController extends ChangeNotifier {
   /// - 新 PC：追加到列表并设为当前发送目标，旧设备的连接保持不变；
   /// - 同一 PC 重扫：按 `device_id` 找到原记录，合并地址簿历史，不产生重复。
   Future<void> _completeQrPairing(
-    Map<String, dynamic> map,
+    PairingCode code,
     int generation,
   ) async {
-    final startedAt = DateTime.now();
-    final scannedServer = _buildSavedServerFromQrPayload(
-      map,
-      lastConnectedTs: startedAt.millisecondsSinceEpoch,
-    );
-    if (scannedServer == null) {
-      AppLogger.warning('QR payload 缺少有效连接信息: $map');
-      await _finishQrPairing(
-        startedAt: startedAt,
-        success: false,
-        generation: generation,
-      );
-      return;
+    if (!_ready) {
+      await initialize();
+      if (_disposed || generation != _qrPairingGeneration || !_qrScanMode) {
+        return;
+      }
     }
-
-    final qrCandidateIps = _readQrCandidateIps(map, scannedServer.ip);
+    final startedAt = DateTime.now();
+    final scannedServer = code.server;
+    final qrCandidateIps = code.candidates;
     // 扫描当下就能判断「哪些候选属于当前网络」，先给地址簿打网络上下文；
     // 其它候选（docker 网段、别的 WiFi 的 IP、Tailscale）保持未知，避免污染排序。
     final scannedBook = ServerAddressBook.initialBookForCandidates(
@@ -327,9 +237,10 @@ class VoicingConnectionController extends ChangeNotifier {
     _qrRace?.cancel();
     final handle = _connectionRace.start(
       candidates: qrCandidateIps,
-      attempt: (candidate, cancellation) => _probeQrCandidate(
+      attempt: (candidate, cancellation) => _probe.run(
+        qr: true,
         ip: candidate.ip,
-        port: serverWithBook.port,
+        server: serverWithBook,
         timeout: timeout,
         cancellation: cancellation,
       ),
@@ -359,7 +270,9 @@ class VoicingConnectionController extends ChangeNotifier {
     if (identical(_qrRace, handle)) {
       _qrRace = null;
     }
-    if (generation != _qrPairingGeneration || !_qrScanMode || result.cancelled) {
+    if (generation != _qrPairingGeneration ||
+        !_qrScanMode ||
+        result.cancelled) {
       return;
     }
 
@@ -419,8 +332,7 @@ class VoicingConnectionController extends ChangeNotifier {
       _lastQrCorners = null;
       _qrPairingSucceeded = false;
       _qrPairingFailed = false;
-      await _adoptScannedDevice(scannedServer);
-      notifyListeners();
+      _adoptScannedDevice(scannedServer);
       return;
     }
 
@@ -441,79 +353,19 @@ class VoicingConnectionController extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// 查找本次待并入设备对应的已有链接（deviceKey 命中优先，其次旧数据升级）。
-  ///
-  /// 旧版手动 IP 记录的 deviceKey 是 `legacy:ip:port`，扫码/正式 connected 后
-  /// 才能拿到 PC 的 `device_id`。这里额外按候选地址重叠匹配，避免同一台 PC
-  /// 在 key 升级时被当成新设备重复加进列表。
-  _DeviceLink? _findExistingLinkForServer(SavedServer incoming) {
-    final direct = _links[incoming.deviceKey];
-    if (direct != null) {
-      return direct;
+  void _syncLinkKey(DeviceLink link, String oldKey) {
+    final retained = _devices.rekey(link, oldKey);
+    if (identical(retained, link)) return;
+    _disposeLink(link);
+    if (!retained.connected && retained.status != ConnectionStatus.connecting) {
+      _beginDeviceRace(retained, reason: 'merge duplicated device');
     }
-    for (final link in _links.values) {
-      if (link.disposed) {
-        continue;
-      }
-      final existing = link.server;
-      if (incoming.hasDeviceId && existing.deviceId == incoming.deviceId) {
-        return link;
-      }
-      if (incoming.hasDeviceId &&
-          !existing.hasDeviceId &&
-          existing.candidateIps.any(incoming.candidateIps.contains)) {
-        return link;
-      }
-    }
-    return null;
-  }
-
-  /// 设备身份升级（legacy key -> PC device_id）后同步重排 Map Key 与活跃 Key，
-  /// 保证 controller 内「Map Key == link.server.deviceKey」的不变量。
-  ///
-  /// 如果新 Key 已被另一条链接占用（历史脏数据），合并地址簿到已有链接并移除
-  /// 当前链接，避免同一个 device_id 在设备选择菜单里出现两份。
-  void _syncLinkKey(_DeviceLink link, String oldKey) {
-    final newKey = link.server.deviceKey;
-    if (newKey == oldKey) {
-      return;
-    }
-    final existing = _links[newKey];
-    if (existing != null && !identical(existing, link)) {
-      existing.server = existing.server.mergeAddressHistoryFrom(link.server);
-      if (_activeDeviceKey == oldKey) {
-        _activeDeviceKey = newKey;
-      }
-      _links.remove(oldKey);
-      _disposeLink(link);
-      AppLogger.info(
-        '设备 Key 冲突合并: $oldKey -> $newKey（保留已有链接）',
-      );
-      if (!existing.connected) {
-        _beginDeviceRace(existing, reason: 'merge duplicated device');
-      }
-      return;
-    }
-
-    final entries = _links.entries.toList(growable: false);
-    _links.clear();
-    for (final entry in entries) {
-      if (identical(entry.value, link)) {
-        _links[newKey] = link;
-      } else {
-        _links[entry.key] = entry.value;
-      }
-    }
-    if (_activeDeviceKey == oldKey) {
-      _activeDeviceKey = newKey;
-    }
-    AppLogger.info('设备 Key 升级: $oldKey -> $newKey');
   }
 
   /// 把扫码成功的设备并入列表并立即建立正式连接。
   ///
   /// 不再弹「替换已保存设备」确认：不同 PC 是并列新增，同一 PC 重扫只合并。
-  Future<void> _adoptScannedDevice(SavedServer scannedServer) async {
+  void _adoptScannedDevice(SavedServer scannedServer) {
     final nowMs = DateTime.now().millisecondsSinceEpoch;
     final networkContext = _currentNetworkContext();
     var book = scannedServer.addressBook.recordSuccess(
@@ -528,110 +380,58 @@ class VoicingConnectionController extends ChangeNotifier {
       addresses: book,
     );
 
-    // 优先按 deviceKey 命中；旧 legacy 记录按候选地址重叠匹配后原地升级 Key。
-    var link = _findExistingLinkForServer(serverToSave);
+    // 先合并同一设备的历史再统一裁剪。向旧格式 ips 镜像只写保留的地址，
+    // 防止下一次从磁盘读取时重新补回刚被裁掉的失效候选。
+    var link = _devices.findExisting(serverToSave);
+    // 对已验证身份且端点未变的在线设备，重扫只更新地址簿与原名。拆掉
+    // 原 socket 会丢失已发语音的回执，甚至使下一段重新粘贴先前的前缀。
+    final reuseConnection = link != null &&
+        link.connected &&
+        link.channel != null &&
+        link.server.deviceId == scannedServer.deviceId &&
+        link.currentIp == scannedServer.ip &&
+        link.server.port == scannedServer.port;
     if (link != null) {
-      final oldKey = link.deviceKey;
-      // 同一台 PC 重扫：把旧地址簿历史并进来（不同网络的成功地址都保留），
-      // 再以本次 winner 地址为主地址；已有连接先保留，正式重连在下面统一做。
       serverToSave = serverToSave.mergeAddressHistoryFrom(link.server);
-      book = serverToSave.addressBook.trimmed(
-        nowMs: nowMs,
-        maxAddresses: _tuning.addressBookMaxAddresses,
-      );
-      serverToSave = serverToSave.copyWith(
-        addresses: book,
-        ips: SavedServer.normalizeIpCandidates(
-          serverToSave.ip,
-          <dynamic>[...serverToSave.candidateIps, ...book.ips],
-        ),
-        lastConnectedTs: nowMs,
-      );
+      if (serverToSave.name.isEmpty) {
+        serverToSave = serverToSave.copyWith(name: link.server.name);
+      }
+    }
+    book = serverToSave.addressBook.trimmed(
+      nowMs: nowMs,
+      maxAddresses: _tuning.addressBookMaxAddresses,
+    );
+    serverToSave = serverToSave.copyWith(
+      addresses: book,
+      ips: book.ips,
+      lastConnectedTs: nowMs,
+    );
+    if (link == null) {
+      link = DeviceLink(server: serverToSave);
+      _devices.add(link);
+    } else {
+      final oldKey = link.deviceKey;
       link.server = serverToSave;
       link.currentIp = scannedServer.ip;
       _syncLinkKey(link, oldKey);
-      AppLogger.info(
-        'QR 重扫已配对设备，合并历史: key=${link.deviceKey} '
-        'ip=${scannedServer.ip} addresses=${book.ips.join(", ")} '
-        'networkKeys=${book.successfulNetworkKeys.join("|")}',
-      );
-    } else {
-      book = book.trimmed(
-        nowMs: nowMs,
-        maxAddresses: _tuning.addressBookMaxAddresses,
-      );
-      serverToSave = serverToSave.copyWith(
-        addresses: book,
-        ips: SavedServer.normalizeIpCandidates(
-          serverToSave.ip,
-          <dynamic>[...serverToSave.candidateIps, ...book.ips],
-        ),
-        lastConnectedTs: nowMs,
-      );
-      link = _DeviceLink(server: serverToSave);
-      _links[link.deviceKey] = link;
-      link.currentIp = scannedServer.ip;
-      AppLogger.info(
-        'QR 配对新增设备: key=${link.deviceKey} ip=${scannedServer.ip} '
-        'name=${serverToSave.displayName} '
-        'pairedDevices=${_links.length} '
-        'addresses=${book.ips.join(", ")}',
-      );
     }
+    AppLogger.info(
+        '扫码配对完成: devices=${_links.length} addresses=${book.ips.length}');
 
     final previousActiveKey = _activeDeviceKey;
-    _activeDeviceKey = link.deviceKey;
+    _devices.activeKey = link.deviceKey;
     // 只有发送目标真正变化时才重置 shadow 记账：同设备重扫不应把已发往该
     // PC 的 shadow 增量当成「新目标」重发全文，否则 PC 上可能重复粘贴。
     if (previousActiveKey != _activeDeviceKey) {
       _resetShadowStateForDeviceSwitch();
     }
     _schedulePersistDevices();
+    if (reuseConnection) {
+      notifyListeners();
+      return;
+    }
     // 探测阶段已证明该候选可达；直接对 winner 建正式连接，避免再竞速一轮。
     _connectDevice(link, reason: 'qr scan success');
-  }
-
-  SavedServer? _buildSavedServerFromQrPayload(
-    Map<String, dynamic> map, {
-    required int lastConnectedTs,
-  }) {
-    final ip = SavedServer.readString(map['ip']);
-    final port = SavedServer.readInt(map['port']);
-    if (ip.isEmpty || port == null) {
-      return null;
-    }
-
-    return SavedServer(
-      deviceId: SavedServer.readString(map['device_id']),
-      ip: ip,
-      port: port,
-      name: SavedServer.readString(map['name']),
-      os: SavedServer.readString(map['os']),
-      lastConnectedTs: lastConnectedTs,
-    );
-  }
-
-  List<String> _readQrCandidateIps(Map<String, dynamic> map, String primaryIp) {
-    final candidates = <String>[];
-
-    void addCandidate(dynamic value) {
-      final ip = SavedServer.readString(value);
-      if (ip.isEmpty || !Ipv4.isValid(ip)) {
-        return;
-      }
-      if (!candidates.contains(ip)) {
-        candidates.add(ip);
-      }
-    }
-
-    final rawIps = map['ips'];
-    if (rawIps is List) {
-      for (final rawIp in rawIps) {
-        addCandidate(rawIp);
-      }
-    }
-    addCandidate(primaryIp);
-    return candidates;
   }
 
   // ---------------------------------------------------------------------------
@@ -652,11 +452,11 @@ class VoicingConnectionController extends ChangeNotifier {
       return;
     }
 
-    _activeDeviceKey = deviceKey;
+    _devices.activeKey = deviceKey;
     _resetShadowStateForDeviceSwitch();
     _schedulePersistDevices();
     AppLogger.info(
-      '切换发送目标: ${link.server.displayName}($deviceKey) '
+      '切换发送目标: ${link.server.name}($deviceKey) '
       'status=${link.status.name} syncEnabled=${link.syncEnabled} '
       'pairedDevices=${_links.length}',
     );
@@ -666,15 +466,40 @@ class VoicingConnectionController extends ChangeNotifier {
     }
   }
 
+  String? resolveDevice(PairedDeviceState snapshot) =>
+      _devices.resolveDevice(snapshot);
+
+  /// 更新手机本地名称时不重连、不重置语音、不切换活跃设备。清空后立即
+  /// 回到最新的电脑原名，下次握手或重扫仍可自动更新原名。
+  Future<bool> renameDevice(String deviceKey, String value) async {
+    final link = _links[deviceKey];
+    if (_disposed || link == null || link.disposed) return false;
+    final name = SavedServer.normalizeName(value);
+    final before = link.server.localName;
+    if (name == before ||
+        (before.isEmpty && name == link.server.originalName)) {
+      return true;
+    }
+    link.server = link.server.copyWith(localName: name);
+    final saved = _schedulePersistDevices();
+    notifyListeners();
+    if (await saved) return true;
+    if (!_disposed && !link.disposed && link.server.localName == name) {
+      link.server = link.server.copyWith(localName: before);
+      notifyListeners();
+    }
+    return false;
+  }
+
   /// 从已配对列表移除一台设备（供 UI 长按/删除使用）。
   void removeDevice(String deviceKey) {
-    final link = _links.remove(deviceKey);
+    final removedActive = _activeDeviceKey == deviceKey;
+    final link = _devices.remove(deviceKey);
     if (link == null) {
       return;
     }
     _disposeLink(link);
-    if (_activeDeviceKey == deviceKey) {
-      _activeDeviceKey = _firstFallbackDeviceKey();
+    if (removedActive) {
       _resetShadowStateForDeviceSwitch();
     }
     AppLogger.info(
@@ -685,25 +510,9 @@ class VoicingConnectionController extends ChangeNotifier {
     notifyListeners();
   }
 
-  String? _firstFallbackDeviceKey() {
-    String? firstKey;
-    String? connectedKey;
-    for (final link in _links.values) {
-      firstKey ??= link.deviceKey;
-      if (link.connected) {
-        connectedKey = link.deviceKey;
-        break;
-      }
-    }
-    return connectedKey ?? firstKey;
-  }
-
   void _resetShadowStateForDeviceSwitch() {
-    _shadowFinalizeTimer?.cancel();
-    _shadowFinalizeTimer = null;
-    _lastSentLength = 0;
-    _lastSentText = '';
-    _wasComposing = false;
+    _endForegroundRecovery();
+    _delivery?.switchTarget();
   }
 
   // ---------------------------------------------------------------------------
@@ -779,12 +588,12 @@ class VoicingConnectionController extends ChangeNotifier {
       }
       if (link.connected) {
         AppLogger.info(
-          '设备 ${link.server.displayName} 已连接，忽略网络变化，不打断现有连接',
+          '设备 ${link.server.name} 已连接，忽略网络变化，不打断现有连接',
         );
         continue;
       }
       AppLogger.info(
-        '网络变化触发设备 ${link.server.displayName} 立即重排候选并重连（跳过 backoff）',
+        '网络变化触发设备 ${link.server.name} 立即重排候选并重连（跳过 backoff）',
       );
       _beginDeviceRace(link, reason: 'network changed');
     }
@@ -794,19 +603,53 @@ class VoicingConnectionController extends ChangeNotifier {
   // 初始化 / 生命周期 / 手动服务器
   // ---------------------------------------------------------------------------
 
-  Future<void> initialize() async {
-    await _loadAutoEnterPreference();
-    _networkSnapshot = await _loadInitialNetworkSnapshot();
+  bool _ready = false;
+  bool _paused = false;
+  Future<void>? _initialization;
+  Future<void> initialize() => _initialization ??= _initialize();
+
+  Future<void> _initialize() async {
+    if (_disposed) return;
+    final settings = await AppSettings.load();
+    if (_disposed) return;
+    _delivery = TextDelivery(
+      editor: textController,
+      settings: settings,
+      active: () => _activeLink,
+      autoEnter: () => _autoEnterEnabled,
+      onDisconnect: (link, generation) =>
+          _handleDeviceDisconnect(link, connectionId: generation),
+      onFeedback: (message) {
+        if (_disposed || message == _deliveryFeedback) return;
+        _deliveryFeedback = message;
+        notifyListeners();
+      },
+    );
+    // 配对记录与网络枚举互不依赖，避免网络画像较慢时延后加载本地名称。
+    final snapshot = _loadInitialNetworkSnapshot();
+    await Future.wait([_loadAutoEnterPreference(), _devices.restore()]);
+    _networkSnapshot = await snapshot;
+    if (_disposed) return;
     _subscribeToNetworkChanges();
-    await _loadPairedDevicesPreference();
+    _ready = true;
     _connectAllDevices(reason: 'init');
   }
 
   Future<void> handleLifecycleState(AppLifecycleState state) async {
+    if (_disposed) return;
     if (state == AppLifecycleState.paused) {
+      _paused = true;
       _stopHeartbeatTimer();
-    } else if (state == AppLifecycleState.resumed &&
-        _recoveryPolicy.shouldForceReconnectOnResume()) {
+    } else if (state == AppLifecycleState.resumed) {
+      final wasPaused = _paused;
+      _paused = false;
+      // 系统弹窗、键盘或权限请求也会触发 inactive → resumed。
+      // 仅在真正进过后台后才重连，避免改名称或批准相机时中断正常输入。
+      if (!_ready ||
+          !wasPaused ||
+          !_recoveryPolicy.shouldForceReconnectOnResume()) {
+        return;
+      }
       _beginForegroundRecovery();
       _connectAllDevices(reason: 'app resumed', resetBackoff: true);
     }
@@ -834,8 +677,9 @@ class VoicingConnectionController extends ChangeNotifier {
     String os = '',
     bool reconnect = true,
   }) async {
+    if (!_ready) await initialize();
     final normalizedIp = ip.trim();
-    if (normalizedIp.isEmpty) {
+    if (_disposed || !SavedServer.validEndpoint(normalizedIp, port)) {
       return;
     }
 
@@ -862,9 +706,8 @@ class VoicingConnectionController extends ChangeNotifier {
     // 否则 Map Key 会与 link.server.deviceKey 不一致。
     final matchedKey = incoming.hasDeviceId
         ? (_links.containsKey(incoming.deviceKey) ? incoming.deviceKey : null)
-        : _findDeviceKeyByAddress(normalizedIp);
-    final mapKey = matchedKey ??
-        incoming.deviceKey;
+        : _devices.keyByAddress(normalizedIp, port);
+    final mapKey = matchedKey ?? incoming.deviceKey;
     var link = _links[mapKey];
     SavedServer serverToSave = incoming;
     if (link != null) {
@@ -885,8 +728,8 @@ class VoicingConnectionController extends ChangeNotifier {
         'ip=$normalizedIp:$port',
       );
     } else {
-      link = _DeviceLink(server: serverToSave);
-      _links[link.deviceKey] = link;
+      link = DeviceLink(server: serverToSave);
+      _devices.add(link);
       link.currentIp = normalizedIp;
       AppLogger.info(
         '手动新增设备: key=${link.deviceKey} ip=$normalizedIp:$port',
@@ -894,7 +737,7 @@ class VoicingConnectionController extends ChangeNotifier {
     }
 
     final previousActiveKey = _activeDeviceKey;
-    _activeDeviceKey = link.deviceKey;
+    _devices.activeKey = link.deviceKey;
     if (previousActiveKey != _activeDeviceKey) {
       _resetShadowStateForDeviceSwitch();
     }
@@ -905,74 +748,21 @@ class VoicingConnectionController extends ChangeNotifier {
     }
   }
 
-  String? _findDeviceKeyByAddress(String ip) {
-    for (final entry in _links.entries) {
-      if (entry.value.server.candidateIps.contains(ip)) {
-        return entry.key;
-      }
-    }
-    return null;
-  }
-
-  /// 清空全部配对设备（保留旧 API 名；多设备语义为「解除全部配对」）。
   Future<void> clearManualServer() async {
-    final links = _links.values.toList(growable: false);
-    _links.clear();
-    _activeDeviceKey = null;
+    if (!_ready) await initialize();
+    if (_disposed) return;
+    final links = _devices.takeAll();
     for (final link in links) {
       _disposeLink(link);
     }
     // 清空操作也必须排进持久化队列尾部，避免之前排队的快照在 clear 之后
     // 又把旧设备列表写回本地存储。
-    _persistQueue = _persistQueue.then((_) => _savedServerStore.clear());
-    await _persistQueue;
+    final saved = _devices.persist();
     _resetShadowStateForDeviceSwitch();
     _syncEnabledFallback = true;
     AppLogger.info('已清空全部配对设备');
     notifyListeners();
-  }
-
-  Future<void> _loadPairedDevicesPreference() async {
-    try {
-      final snapshot = await _savedServerStore.loadSnapshot();
-      if (snapshot.servers.isEmpty) {
-        AppLogger.info('本机没有已配对设备，等待扫码或手动输入');
-        return;
-      }
-      final normalized = _normalizeLoadedServers(snapshot.servers);
-      for (final server in normalized) {
-        _links[server.deviceKey] = _DeviceLink(server: server);
-      }
-      final storedActiveKey = snapshot.activeDeviceKey;
-      _activeDeviceKey = _links.containsKey(storedActiveKey)
-          ? storedActiveKey
-          : normalized.first.deviceKey;
-      AppLogger.info(
-        '加载已配对设备: count=${_links.length} '
-        'active=${_links[_activeDeviceKey]?.server.displayName ?? _activeDeviceKey} '
-        'devices=${normalized.map((s) => "${s.displayName}(${s.deviceKey})").join(" | ")}',
-      );
-    } catch (error, stackTrace) {
-      AppLogger.warning('加载已配对设备失败', error: error, stackTrace: stackTrace);
-    }
-  }
-
-  /// 读盘归一化：同 deviceKey 的重复记录合并地址簿，保留最近连接的那份主信息。
-  List<SavedServer> _normalizeLoadedServers(List<SavedServer> servers) {
-    final merged = <String, SavedServer>{};
-    for (final server in servers) {
-      final existing = merged[server.deviceKey];
-      if (existing == null) {
-        merged[server.deviceKey] = server;
-        continue;
-      }
-      final newer = server.lastConnectedTs >= existing.lastConnectedTs
-          ? server
-          : existing;
-      final older = identical(newer, server) ? existing : server;
-      merged[server.deviceKey] = newer.mergeAddressHistoryFrom(older);
-    }
-    return merged.values.toList(growable: false);
+    await saved;
   }
 
   /// 并发连接全部已配对设备（每台设备内部再并行竞速候选）。
@@ -1001,7 +791,7 @@ class VoicingConnectionController extends ChangeNotifier {
   // ---------------------------------------------------------------------------
 
   /// 单台设备的候选评分排序 → 前 N 个并行竞速 → winner 正式建链。
-  void _beginDeviceRace(_DeviceLink link, {required String reason}) {
+  void _beginDeviceRace(DeviceLink link, {required String reason}) {
     if (link.disposed || _disposed) {
       return;
     }
@@ -1011,7 +801,7 @@ class VoicingConnectionController extends ChangeNotifier {
 
     link.reconnectTimer?.cancel();
     link.reconnectTimer = null;
-    _cancelLinkRace(link);
+    link.cancelRace();
 
     final generation = ++link.generation;
     _stopLinkChannel(link);
@@ -1024,7 +814,7 @@ class VoicingConnectionController extends ChangeNotifier {
     final ranked = _rankedDeviceCandidateIps(link.server);
     if (ranked.isEmpty) {
       AppLogger.warning(
-        '设备 ${link.server.displayName} 没有可用候选地址，保持断开',
+        '设备 ${link.server.name} 没有可用候选地址，保持断开',
       );
       link.status = ConnectionStatus.disconnected;
       notifyListeners();
@@ -1032,12 +822,11 @@ class VoicingConnectionController extends ChangeNotifier {
       return;
     }
     _logDeviceCandidateRanking(link.server, ranked, reason: reason);
-    final candidates = ranked
-        .take(_tuning.savedRaceCandidateCount)
-        .toList(growable: false);
+    final candidates =
+        ranked.take(_tuning.savedRaceCandidateCount).toList(growable: false);
     final timeout = _attemptTimeout();
     AppLogger.info(
-      '设备并行竞速开始: device=${link.server.displayName} '
+      '设备并行竞速开始: device=${link.server.name} '
       'key=${link.deviceKey} candidates=${candidates.join(", ")} '
       'networkKey=${_networkKeyForLog()} '
       'attemptTimeout=${timeout.inMilliseconds}ms '
@@ -1046,9 +835,10 @@ class VoicingConnectionController extends ChangeNotifier {
 
     final handle = _connectionRace.start(
       candidates: candidates,
-      attempt: (candidate, cancellation) => _probeSavedCandidate(
+      attempt: (candidate, cancellation) => _probe.run(
+        qr: false,
         ip: candidate.ip,
-        port: link.server.port,
+        server: link.server,
         timeout: timeout,
         cancellation: cancellation,
       ),
@@ -1060,18 +850,18 @@ class VoicingConnectionController extends ChangeNotifier {
       attemptTimeout: timeout,
       budget: _tuning.raceBudget,
       onAttemptStarted: (candidate, launchDelay) => AppLogger.info(
-        '设备候选探测启动: device=${link.server.displayName} '
+        '设备候选探测启动: device=${link.server.name} '
         'ip=${candidate.ip} stagger=${launchDelay.inMilliseconds}ms '
         'networkKey=${_networkKeyForLog()}',
       ),
       onAttemptFailed: (failure) => AppLogger.warning(
-        '设备候选探测失败: device=${link.server.displayName} '
+        '设备候选探测失败: device=${link.server.name} '
         'ip=${failure.candidate.ip} reason=${failure.reason.name} '
         'elapsed=${failure.elapsed.inMilliseconds}ms '
         'networkKey=${_networkKeyForLog()}',
       ),
       onWinner: (outcome) => AppLogger.info(
-        '设备候选探测 winner: device=${link.server.displayName} '
+        '设备候选探测 winner: device=${link.server.name} '
         'ip=${outcome.candidate.ip} elapsed=${outcome.elapsed.inMilliseconds}ms '
         'attempt=${outcome.attemptElapsed.inMilliseconds}ms '
         'networkKey=${_networkKeyForLog()}',
@@ -1090,7 +880,7 @@ class VoicingConnectionController extends ChangeNotifier {
   }
 
   Future<void> _handleDeviceRaceCompleted({
-    required _DeviceLink link,
+    required DeviceLink link,
     required int generation,
     required ConnectionRaceResult result,
   }) async {
@@ -1103,7 +893,7 @@ class VoicingConnectionController extends ChangeNotifier {
     link.race = null;
     if (result.cancelled) {
       AppLogger.info(
-        '设备 ${link.server.displayName} 竞速被取消（generation 变化/网络切换/移除）',
+        '设备 ${link.server.name} 竞速被取消（generation 变化/网络切换/移除）',
       );
       return;
     }
@@ -1111,7 +901,7 @@ class VoicingConnectionController extends ChangeNotifier {
     final winner = result.winner;
     if (winner == null) {
       AppLogger.warning(
-        '设备 ${link.server.displayName} 竞速全部失败: '
+        '设备 ${link.server.name} 竞速全部失败: '
         'failures=${_describeRaceFailures(result.failures)} '
         'budgetExhausted=${result.budgetExhausted} '
         'networkKey=${_networkKeyForLog()}',
@@ -1131,163 +921,12 @@ class VoicingConnectionController extends ChangeNotifier {
     }
     link.currentIp = winner.candidate.ip;
     AppLogger.info(
-      '设备 ${link.server.displayName} 竞速胜出，开始正式建链: '
+      '设备 ${link.server.name} 竞速胜出，开始正式建链: '
       'ip=${link.currentIp}:${link.server.port} '
       'raceElapsed=${result.elapsed.inMilliseconds}ms '
       'networkKey=${_networkKeyForLog()}',
     );
     _connectDevice(link, reason: 'device race winner');
-  }
-
-  /// 并行探测一个已保存候选：只要求收到 `connected`（保持旧串行实现语义）。
-  Future<bool> _probeSavedCandidate({
-    required String ip,
-    required int port,
-    required Duration timeout,
-    required RaceCancellation cancellation,
-  }) async {
-    return _probeChannel(
-      ip: ip,
-      port: port,
-      timeout: timeout,
-      cancellation: cancellation,
-      requireQrScanPong: false,
-      logLabel: '已保存候选',
-    );
-  }
-
-  /// 并行探测一个 QR 候选：必须完成 connected + ping(source=qr_scan) + pong。
-  Future<bool> _probeQrCandidate({
-    required String ip,
-    required int port,
-    required Duration timeout,
-    required RaceCancellation cancellation,
-  }) async {
-    return _probeChannel(
-      ip: ip,
-      port: port,
-      timeout: timeout,
-      cancellation: cancellation,
-      requireQrScanPong: true,
-      logLabel: 'QR 候选',
-    );
-  }
-
-  /// 统一的手握探测实现：建链 → （QR 场景）ping(qr_scan) → pong。
-  ///
-  /// 该 Future 一定会在成功/失败/超时/竞速取消时完成；finally 成对取消
-  /// subscription 并关闭 sink，避免并行竞速产生连接泄漏。
-  Future<bool> _probeChannel({
-    required String ip,
-    required int port,
-    required Duration timeout,
-    required RaceCancellation cancellation,
-    required bool requireQrScanPong,
-    required String logLabel,
-  }) async {
-    if (cancellation.isCancelled) {
-      return false;
-    }
-    VoicingWebSocketChannel? probeChannel;
-    StreamSubscription<dynamic>? subscription;
-    final completer = Completer<bool>();
-    var finished = false;
-    final startedAt = DateTime.now();
-
-    void finish(bool success) {
-      if (finished) {
-        return;
-      }
-      finished = true;
-      if (!completer.isCompleted) {
-        completer.complete(success);
-      }
-    }
-
-    cancellation.whenCancelled(() {
-      if (!finished) {
-        AppLogger.info(
-          '$logLabel探测取消: ip=$ip elapsed=${DateTime.now().difference(startedAt).inMilliseconds}ms '
-          'networkKey=${_networkKeyForLog()}',
-        );
-      }
-      finish(false);
-    });
-
-    try {
-      probeChannel = _channelFactory(
-        Uri.parse('ws://$ip:$port'),
-        connectTimeout: timeout,
-        preferNativeWifi: Platform.isAndroid,
-      );
-      subscription = probeChannel.stream.listen(
-        (message) {
-          try {
-            final data = VoicingProtocol.decodeMessage(message);
-            final type = data?['type'];
-            if (type == VoicingProtocol.typeConnected) {
-              if (requireQrScanPong) {
-                final sendFuture = probeChannel?.sink.add(
-                  json.encode(VoicingProtocol.buildQrScanProbeMessage()),
-                );
-                if (sendFuture != null) {
-                  unawaited(
-                    sendFuture.catchError((Object error, StackTrace stackTrace) {
-                      AppLogger.warning(
-                        '$logLabel探测消息发送失败: ip=$ip',
-                        error: error,
-                        stackTrace: stackTrace,
-                      );
-                      finish(false);
-                    }),
-                  );
-                }
-              } else {
-                finish(true);
-              }
-            } else if (type == VoicingProtocol.typePong) {
-              finish(true);
-            }
-          } catch (error, stackTrace) {
-            AppLogger.warning(
-              '$logLabel消息解析失败: ip=$ip',
-              error: error,
-              stackTrace: stackTrace,
-            );
-            finish(false);
-          }
-        },
-        onError: (Object error, StackTrace stackTrace) {
-          AppLogger.warning(
-            '$logLabel探测失败: ip=$ip '
-            'elapsed=${DateTime.now().difference(startedAt).inMilliseconds}ms '
-            'networkKey=${_networkKeyForLog()}',
-            error: error,
-            stackTrace: stackTrace,
-          );
-          finish(false);
-        },
-        onDone: () => finish(false),
-      );
-      return await completer.future;
-    } catch (error, stackTrace) {
-      AppLogger.warning(
-        '$logLabel建链失败: ip=$ip '
-        'elapsed=${DateTime.now().difference(startedAt).inMilliseconds}ms '
-        'networkKey=${_networkKeyForLog()}',
-        error: error,
-        stackTrace: stackTrace,
-      );
-      return false;
-    } finally {
-      if (subscription != null) {
-        unawaited(subscription.cancel());
-      }
-      final currentChannel = probeChannel;
-      if (currentChannel != null) {
-        unawaited(currentChannel.sink.close());
-      }
-    }
   }
 
   /// 已保存设备的候选评分排序（networkKey 命中 > 同子网 > Tailscale > ...）。
@@ -1338,14 +977,14 @@ class VoicingConnectionController extends ChangeNotifier {
       );
     }
     AppLogger.info(
-      '候选评分排序 device=${saved.displayName} networkKey=${_networkKeyForLog()}: '
+      '候选评分排序 device=${saved.name} networkKey=${_networkKeyForLog()}: '
       '${parts.join(" > ")}; reason=$reason',
     );
   }
 
   /// 把竞速中真实探测失败的候选计入该设备的地址簿失败计数（不写成功历史）。
   Future<void> _recordDeviceRaceFailures(
-    _DeviceLink link,
+    DeviceLink link,
     Iterable<RaceFailure> failures,
   ) async {
     final attempted = failures
@@ -1368,10 +1007,7 @@ class VoicingConnectionController extends ChangeNotifier {
       maxAddresses: _tuning.addressBookMaxAddresses,
     );
     final updated = link.server.copyWith(
-      ips: SavedServer.normalizeIpCandidates(
-        link.server.ip,
-        <dynamic>[...link.server.candidateIps, ...book.ips],
-      ),
+      ips: book.ips,
       addresses: book,
     );
     if (updated == link.server) {
@@ -1379,7 +1015,7 @@ class VoicingConnectionController extends ChangeNotifier {
     }
     link.server = updated;
     AppLogger.info(
-      '记录候选失败计数: device=${updated.displayName} '
+      '记录候选失败计数: device=${updated.name} '
       'ips=${attempted.map((failure) => failure.candidate.ip).join(", ")} '
       'networkKey=${_networkKeyForLog()}',
     );
@@ -1388,7 +1024,7 @@ class VoicingConnectionController extends ChangeNotifier {
 
   /// 对 winner 建立正式 WebSocket 连接（单设备单 channel）。
   void _connectDevice(
-    _DeviceLink link, {
+    DeviceLink link, {
     bool preferNativeWifi = true,
     Duration? connectTimeout,
     String reason = '',
@@ -1396,6 +1032,7 @@ class VoicingConnectionController extends ChangeNotifier {
     if (link.disposed || _disposed) {
       return;
     }
+    link.cancelRace();
     final connectionId = ++link.generation;
     final bool foregroundRecoveryActive = _isForegroundRecoveryActive();
     link.status = ConnectionStatus.connecting;
@@ -1410,7 +1047,7 @@ class VoicingConnectionController extends ChangeNotifier {
           foregroundRecoveryActive: foregroundRecoveryActive,
         );
     AppLogger.info(
-      '建立正式连接: device=${link.server.displayName} key=${link.deviceKey} '
+      '建立正式连接: device=${link.server.name} key=${link.deviceKey} '
       'id=$connectionId ip=${link.currentIp}:${link.server.port} '
       'timeout=${timeout.inMilliseconds}ms '
       'networkKey=${_networkKeyForLog()} reason=${reason.isEmpty ? "connect" : reason}',
@@ -1418,11 +1055,22 @@ class VoicingConnectionController extends ChangeNotifier {
 
     try {
       final channel = _channelFactory(
-        Uri.parse('ws://${link.currentIp}:${link.server.port}'),
+        endpointUri(link.currentIp, link.server.port),
         connectTimeout: timeout,
         preferNativeWifi: preferNativeWifi,
       );
       link.channel = channel;
+      // OkHttp 的连接超时只覆盖传输层。对端升级了 WebSocket 却不发欢迎帧时，
+      // 心跳尚未启动，必须让该代会话自行超时并进入同一条退避路径。
+      link.handshakeTimer = Timer(timeout, () {
+        if (connectionId != link.generation ||
+            link.disposed ||
+            link.connected) {
+          return;
+        }
+        _logDeviceConnectFailure(link, '欢迎帧超时');
+        _handleDeviceDisconnect(link, connectionId: connectionId);
+      });
       link.subscription = channel.stream.listen(
         (message) => _handleDeviceMessage(link, message, connectionId),
         onError: (error, stackTrace) {
@@ -1461,7 +1109,7 @@ class VoicingConnectionController extends ChangeNotifier {
   }
 
   void _logDeviceConnectFailure(
-    _DeviceLink link,
+    DeviceLink link,
     String reason, {
     Object? error,
     StackTrace? stackTrace,
@@ -1470,7 +1118,7 @@ class VoicingConnectionController extends ChangeNotifier {
         ? null
         : DateTime.now().difference(link.connectStartedAt!);
     AppLogger.warning(
-      '连接失败: device=${link.server.displayName} '
+      '连接失败: device=${link.server.name} '
       'ip=${link.currentIp}:${link.server.port} reason=$reason '
       'elapsed=${elapsed?.inMilliseconds ?? 0}ms '
       'networkKey=${_networkKeyForLog()}',
@@ -1480,7 +1128,7 @@ class VoicingConnectionController extends ChangeNotifier {
   }
 
   void _handleDeviceMessage(
-    _DeviceLink link,
+    DeviceLink link,
     dynamic message,
     int connectionId,
   ) {
@@ -1496,7 +1144,15 @@ class VoicingConnectionController extends ChangeNotifier {
 
       final type = data['type'];
       if (type == VoicingProtocol.typeConnected) {
-        _endForegroundRecovery();
+        if (!acceptsWelcome(link.server, data)) {
+          _logDeviceConnectFailure(link, '设备身份或欢迎帧不符');
+          _handleDeviceDisconnect(link, connectionId: connectionId);
+          return;
+        }
+        if (link.connected) return;
+        link.handshakeTimer?.cancel();
+        link.handshakeTimer = null;
+        if (_isActiveLink(link)) _endForegroundRecovery();
         link.status = ConnectionStatus.connected;
         link.syncEnabled = data['sync_enabled'] ?? true;
         link.reconnectAttempt = 0;
@@ -1508,7 +1164,7 @@ class VoicingConnectionController extends ChangeNotifier {
             ? null
             : DateTime.now().difference(link.connectStartedAt!);
         AppLogger.info(
-          '连接成功: device=${link.server.displayName} '
+          '连接成功: device=${link.server.name} '
           'key=${link.deviceKey} ip=${link.currentIp}:${link.server.port} '
           'elapsed=${connectElapsed?.inMilliseconds ?? 0}ms '
           'networkKey=${_networkKeyForLog()}',
@@ -1517,25 +1173,26 @@ class VoicingConnectionController extends ChangeNotifier {
         _maybeUpdateDeviceFromConnectedMessage(link, data);
         _ensureHeartbeatTimer();
         notifyListeners();
+      } else if (!link.connected) {
+        // 欢迎帧前的其他消息不具备修改输入框或连接状态的资格。
+        return;
       } else if (type == VoicingProtocol.typeAck) {
-        // 多设备下只有当前活跃设备的 ACK 才允许清空输入框，避免别的设备
-        // 迟到 ACK 把用户正在给活跃设备输入的内容清掉。
-        if (!_isActiveLink(link)) {
-          return;
-        }
-        final shouldClearInput = data['clear_input'];
-        if (shouldClearInput is bool ? shouldClearInput : true) {
-          textController.clear();
-        }
-      } else if (type == VoicingProtocol.typeSyncDisabled) {
-        link.lastPong = DateTime.now();
-        link.syncEnabled = data['sync_enabled'] ?? false;
-        notifyListeners();
-      } else if (type == VoicingProtocol.typeSyncState ||
+        _delivery?.acknowledge(link, data);
+      } else if (type == VoicingProtocol.typeSyncDisabled ||
+          type == VoicingProtocol.typeSyncState ||
           type == VoicingProtocol.typePong) {
+        final enabled = data['sync_enabled'];
+        if (enabled is! bool) return;
         link.lastPong = DateTime.now();
-        link.syncEnabled = data['sync_enabled'] ?? true;
-        notifyListeners();
+        if (type == VoicingProtocol.typeSyncDisabled) {
+          _delivery?.acknowledge(link, data);
+        }
+        // 心跳只更新时钟。同步开关没变时无需重建页面、输入框和设备菜单。
+        if (link.syncEnabled != enabled) {
+          link.syncEnabled = enabled;
+          if (!enabled) _delivery?.pause(link);
+          notifyListeners();
+        }
       }
     } catch (error, stackTrace) {
       AppLogger.warning(
@@ -1546,27 +1203,17 @@ class VoicingConnectionController extends ChangeNotifier {
     }
   }
 
-  bool _isActiveLink(_DeviceLink link) {
+  bool _isActiveLink(DeviceLink link) {
     return identical(_activeLink, link);
   }
 
   /// 正式 connected 后才调用：写成功历史（网络 Key + 计数）并提升 primary。
   void _maybeUpdateDeviceFromConnectedMessage(
-    _DeviceLink link,
+    DeviceLink link,
     Map<String, dynamic> data,
   ) {
     final current = link.server;
     final connectedDeviceId = SavedServer.readString(data['device_id']);
-    if (current.hasDeviceId &&
-        connectedDeviceId.isNotEmpty &&
-        current.deviceId != connectedDeviceId) {
-      AppLogger.warning(
-        '已保存设备与连接设备不一致: saved=${current.deviceId}, '
-        'connected=$connectedDeviceId device=${current.displayName}',
-      );
-      return;
-    }
-
     final connectedName = SavedServer.readString(data['name']).isNotEmpty
         ? SavedServer.readString(data['name'])
         : SavedServer.readString(data['computer_name']);
@@ -1587,10 +1234,7 @@ class VoicingConnectionController extends ChangeNotifier {
     final updated = current.copyWith(
       deviceId: current.hasDeviceId ? current.deviceId : connectedDeviceId,
       ip: link.currentIp,
-      ips: SavedServer.normalizeIpCandidates(
-        link.currentIp,
-        <dynamic>[...current.candidateIps, ...book.ips],
-      ),
+      ips: book.ips,
       port: link.server.port,
       name: connectedName.isNotEmpty ? connectedName : current.name,
       os: connectedOs.isNotEmpty ? connectedOs : current.os,
@@ -1606,7 +1250,7 @@ class VoicingConnectionController extends ChangeNotifier {
     link.server = updated;
     _syncLinkKey(link, oldKey);
     AppLogger.info(
-      '记录连接成功历史: device=${updated.displayName} key=${updated.deviceKey} '
+      '记录连接成功历史: device=${updated.name} key=${updated.deviceKey} '
       'ip=${link.currentIp} networkKey=${_networkKeyForLog()} '
       'ok=${updated.addressBook.addressFor(link.currentIp)?.successCount ?? 0} '
       'networkKeys=${book.successfulNetworkKeys.join("|")}',
@@ -1618,7 +1262,7 @@ class VoicingConnectionController extends ChangeNotifier {
   // 断线重连 / 心跳
   // ---------------------------------------------------------------------------
 
-  void _handleDeviceDisconnect(_DeviceLink link, {int? connectionId}) {
+  void _handleDeviceDisconnect(DeviceLink link, {int? connectionId}) {
     if (link.disposed || _disposed) {
       return;
     }
@@ -1628,13 +1272,13 @@ class VoicingConnectionController extends ChangeNotifier {
 
     final now = DateTime.now();
     final bool foregroundRecoveryActive = _isForegroundRecoveryActive(now: now);
-    _cancelLinkRace(link);
+    link.cancelRace();
     if (link.status == ConnectionStatus.connected) {
       final connectedFor = link.connectedSince == null
           ? null
           : now.difference(link.connectedSince!);
       AppLogger.warning(
-        '连接断开: device=${link.server.displayName} '
+        '连接断开: device=${link.server.name} '
         'ip=${link.currentIp}:${link.server.port} '
         'connectedFor=${connectedFor?.inMilliseconds ?? 0}ms '
         'networkKey=${_networkKeyForLog()}',
@@ -1659,7 +1303,7 @@ class VoicingConnectionController extends ChangeNotifier {
     );
   }
 
-  void _enterLinkReconnectBackoff(_DeviceLink link, {required String reason}) {
+  void _enterLinkReconnectBackoff(DeviceLink link, {required String reason}) {
     if (link.disposed || _disposed) {
       return;
     }
@@ -1678,7 +1322,7 @@ class VoicingConnectionController extends ChangeNotifier {
   }
 
   void _scheduleLinkBackoffReconnect(
-    _DeviceLink link, {
+    DeviceLink link, {
     required String reason,
     bool? foregroundRecoveryActive,
   }) {
@@ -1697,7 +1341,7 @@ class VoicingConnectionController extends ChangeNotifier {
     link.reconnectAttempt = activeRecovery ? 0 : link.reconnectAttempt + 1;
 
     AppLogger.info(
-      '计划重连: device=${link.server.displayName} '
+      '计划重连: device=${link.server.name} '
       'delay=${reconnectDelay.inMilliseconds}ms '
       'attempt=${link.reconnectAttempt} reason=$reason '
       'networkKey=${_networkKeyForLog()}',
@@ -1721,7 +1365,7 @@ class VoicingConnectionController extends ChangeNotifier {
   }
 
   void _ensureHeartbeatTimer() {
-    if (_heartbeatTimer != null || _disposed) {
+    if (_heartbeatTimer != null || _disposed || _paused) {
       return;
     }
     _heartbeatTimer = Timer.periodic(
@@ -1750,10 +1394,11 @@ class VoicingConnectionController extends ChangeNotifier {
         lastPong: link.lastPong,
         now: now,
       )) {
-        final elapsed =
-            link.lastPong == null ? 0 : now.difference(link.lastPong!).inSeconds;
+        final elapsed = link.lastPong == null
+            ? 0
+            : now.difference(link.lastPong!).inSeconds;
         AppLogger.warning(
-          '心跳超时 (${elapsed}s)，判定设备 ${link.server.displayName} 连接死亡',
+          '心跳超时 (${elapsed}s)，判定设备 ${link.server.name} 连接死亡',
         );
         _handleDeviceDisconnect(link);
         continue;
@@ -1765,7 +1410,7 @@ class VoicingConnectionController extends ChangeNotifier {
     }
   }
 
-  void _sendPing(_DeviceLink link) {
+  void _sendPing(DeviceLink link) {
     final generation = link.generation;
     unawaited(
       () async {
@@ -1775,7 +1420,7 @@ class VoicingConnectionController extends ChangeNotifier {
           );
         } catch (error, stackTrace) {
           AppLogger.warning(
-            'Ping 发送失败: device=${link.server.displayName}',
+            'Ping 发送失败: device=${link.server.name}',
             error: error,
             stackTrace: stackTrace,
           );
@@ -1795,7 +1440,8 @@ class VoicingConnectionController extends ChangeNotifier {
   void _beginForegroundRecovery() {
     final now = DateTime.now();
     _foregroundRecoveryUntil = _recoveryPolicy.startForegroundRecovery(now);
-    _displayConnectedDuringForegroundRecovery = status == ConnectionStatus.connected;
+    _displayConnectedDuringForegroundRecovery =
+        status == ConnectionStatus.connected;
     _foregroundRecoveryTimer?.cancel();
     _foregroundRecoveryTimer = Timer(
       _foregroundRecoveryUntil!.difference(now),
@@ -1832,217 +1478,18 @@ class VoicingConnectionController extends ChangeNotifier {
   // 文本发送（只发往活跃设备）
   // ---------------------------------------------------------------------------
 
-  void recallLastText() {
-    if (_sentTextHistory.isEmpty) {
-      return;
-    }
-
-    final previousIndex = _recallHistoryIndex;
-    final nextIndex = previousIndex == null
-        ? _sentTextHistory.length - 1
-        : previousIndex > 0
-            ? previousIndex - 1
-            : 0;
-    _recallHistoryIndex = nextIndex;
-    final recalledText = _sentTextHistory[nextIndex];
-
-    textController.text = recalledText;
-    textController.selection = TextSelection.fromPosition(
-      TextPosition(offset: recalledText.length),
-    );
-  }
+  bool recallLastText() => _delivery?.recall() ?? false;
 
   Future<void> sendText() async {
-    final link = _activeLink;
-    final text = textController.text.trim();
-    if (text.isEmpty ||
-        link == null ||
-        !link.connected ||
-        !link.syncEnabled) {
-      return;
-    }
-
-    if (_hasPendingShadowBuffer(text)) {
-      await _finalizeShadowInput(forceEnter: _autoEnterEnabled);
-      return;
-    }
-
-    _shadowFinalizeTimer?.cancel();
-    try {
-      await link.channel?.sink.add(
-        json.encode(
-          VoicingProtocol.buildTextMessage(
-            text,
-            autoEnter: _autoEnterEnabled,
-            sendMode: VoicingProtocol.textSendModeSubmit,
-          ),
-        ),
-      );
-      _recordSentText(text);
-      _lastSentLength = 0;
-    } catch (error, stackTrace) {
-      AppLogger.error('发送失败', error: error, stackTrace: stackTrace);
-      _handleDeviceDisconnect(link);
-    }
-  }
-
-  void _onTextControllerChanged() {
-    final currentText = textController.text;
-
-    if (currentText.length < _lastSentLength) {
-      _lastSentLength = currentText.length;
-    }
-
-    final link = _activeLink;
-    if (!_shadowModeEnabled ||
-        link == null ||
-        !link.connected ||
-        !link.syncEnabled) {
-      return;
-    }
-
-    final composing = textController.value.composing;
-    final isComposing = composing.isValid && !composing.isCollapsed;
-    if (_wasComposing && !isComposing) {
-      unawaited(_sendShadowIncrement(currentText));
-    }
-
-    _wasComposing = isComposing;
-  }
-
-  Future<void> _sendShadowIncrement(String currentText) async {
-    if (currentText.length <= _lastSentLength) {
-      return;
-    }
-
-    final link = _activeLink;
-    if (link == null || !link.connected) {
-      return;
-    }
-
-    final increment = currentText.substring(_lastSentLength);
-    try {
-      await link.channel?.sink.add(
-        json.encode(
-          VoicingProtocol.buildTextMessage(
-            increment,
-            autoEnter: false,
-            sendMode: VoicingProtocol.textSendModeShadow,
-          ),
-        ),
-      );
-      _lastSentLength = currentText.length;
-      _lastSentText = currentText;
-      _scheduleShadowFinalize();
-    } catch (error, stackTrace) {
-      AppLogger.warning('自动发送失败', error: error, stackTrace: stackTrace);
-    }
-  }
-
-  bool _hasPendingShadowBuffer(String text) {
-    return _lastSentLength > 0 &&
-        _lastSentLength == text.length &&
-        _lastSentText == text;
-  }
-
-  void _scheduleShadowFinalize() {
-    _shadowFinalizeTimer?.cancel();
-    _shadowFinalizeTimer = Timer(
-      _shadowFinalizeDelay,
-      () => unawaited(_finalizeShadowInput(forceEnter: _autoEnterEnabled)),
-    );
-  }
-
-  Future<void> _finalizeShadowInput({required bool forceEnter}) async {
-    _shadowFinalizeTimer?.cancel();
-    _shadowFinalizeTimer = null;
-
-    final link = _activeLink;
-    final currentText = textController.text.trim();
-    if (!_hasPendingShadowBuffer(currentText)) {
-      return;
-    }
-
-    if (forceEnter && link != null && link.connected && link.syncEnabled) {
-      try {
-        await link.channel?.sink.add(
-          json.encode(
-            VoicingProtocol.buildTextMessage(
-              '',
-              autoEnter: true,
-              sendMode: VoicingProtocol.textSendModeCommit,
-            ),
-          ),
-        );
-        _recordSentText(currentText);
-        _wasComposing = false;
-        return;
-      } catch (error, stackTrace) {
-        AppLogger.warning('自动 Enter 提交失败',
-            error: error, stackTrace: stackTrace);
-        _handleDeviceDisconnect(link);
-        return;
-      }
-    }
-
-    _recordSentText(currentText);
-    _lastSentLength = 0;
-    _wasComposing = false;
-    textController.clear();
-  }
-
-  void _recordSentText(String text) {
-    final normalizedText = text.trim();
-    if (normalizedText.isEmpty) {
-      return;
-    }
-
-    _lastSentText = normalizedText;
-    _sentTextHistory.add(normalizedText);
-    if (_sentTextHistory.length > _maxSentTextHistory) {
-      _sentTextHistory.removeRange(
-        0,
-        _sentTextHistory.length - _maxSentTextHistory,
-      );
-    }
-    _recallHistoryIndex = null;
+    await _delivery?.submit();
   }
 
   // ---------------------------------------------------------------------------
   // 持久化
   // ---------------------------------------------------------------------------
 
-  /// 把当前设备列表 + 活跃设备 Key 追加到串行写队列（保证写入顺序）。
-  void _schedulePersistDevices() {
-    if (_disposed) {
-      return;
-    }
-    final servers = _links.values
-        .where((link) => !link.disposed)
-        .map((link) => link.server)
-        .toList(growable: false);
-    final activeKey = _activeDeviceKey ?? '';
-    _persistQueue = _persistQueue
-        .then((_) => _persistDevicesSnapshot(servers, activeKey))
-        .catchError((Object error, StackTrace stackTrace) {
-      AppLogger.warning('保存设备列表失败', error: error, stackTrace: stackTrace);
-    });
-  }
-
-  Future<void> _persistDevicesSnapshot(
-    List<SavedServer> servers,
-    String activeKey,
-  ) async {
-    try {
-      await _savedServerStore.saveAll(servers, activeDeviceKey: activeKey);
-      AppLogger.info(
-        '保存设备列表: count=${servers.length} active=$activeKey '
-        'devices=${servers.map((server) => server.displayName).join(" | ")}',
-      );
-    } catch (error, stackTrace) {
-      AppLogger.warning('保存设备列表失败', error: error, stackTrace: stackTrace);
-    }
-  }
+  Future<bool> _schedulePersistDevices() =>
+      _disposed ? Future.value(false) : _devices.persist();
 
   // ---------------------------------------------------------------------------
   // 辅助
@@ -2070,39 +1517,20 @@ class VoicingConnectionController extends ChangeNotifier {
   String _describeRaceFailures(Iterable<RaceFailure> failures) {
     return failures
         .map(
-          (failure) =>
-              '${failure.candidate.ip}:${failure.reason.name}'
+          (failure) => '${failure.candidate.ip}:${failure.reason.name}'
               '/${failure.elapsed.inMilliseconds}ms',
         )
         .join(', ');
   }
 
-  void _cancelLinkRace(_DeviceLink link) {
-    final handle = link.race;
-    link.race = null;
-    handle?.cancel();
+  void _stopLinkChannel(DeviceLink link) {
+    _delivery?.detach(link);
+    link.closeChannel();
   }
 
-  void _stopLinkChannel(_DeviceLink link) {
-    final subscription = link.subscription;
-    link.subscription = null;
-    if (subscription != null) {
-      unawaited(subscription.cancel());
-    }
-    final channel = link.channel;
-    link.channel = null;
-    if (channel != null) {
-      unawaited(channel.sink.close());
-    }
-  }
-
-  void _disposeLink(_DeviceLink link) {
-    link.disposed = true;
-    link.generation++;
-    link.reconnectTimer?.cancel();
-    link.reconnectTimer = null;
-    _cancelLinkRace(link);
-    _stopLinkChannel(link);
+  void _disposeLink(DeviceLink link) {
+    _delivery?.detach(link);
+    link.dispose();
   }
 
   void _setFallbackDisconnectedState() {
@@ -2115,12 +1543,11 @@ class VoicingConnectionController extends ChangeNotifier {
     _qrPairingGeneration++;
     _qrRace?.cancel();
     _qrRace = null;
-    final links = _links.values.toList(growable: false);
-    _links.clear();
-    _activeDeviceKey = null;
+    final links = _devices.takeAll();
     for (final link in links) {
       _disposeLink(link);
     }
+    _resetShadowStateForDeviceSwitch();
     _qrScanMode = false;
     _lastQrCorners = null;
     _qrPairingSucceeded = false;
@@ -2140,6 +1567,8 @@ class VoicingConnectionController extends ChangeNotifier {
   }
 
   Future<void> toggleAutoEnter() async {
+    if (!_ready) await initialize();
+    if (_disposed) return;
     _autoEnterEnabled = !_autoEnterEnabled;
     notifyListeners();
 
@@ -2171,8 +1600,8 @@ class VoicingConnectionController extends ChangeNotifier {
     _heartbeatTimer = null;
     _foregroundRecoveryTimer?.cancel();
     _foregroundRecoveryTimer = null;
-    _shadowFinalizeTimer?.cancel();
-    _shadowFinalizeTimer = null;
+    _delivery?.dispose();
+    _delivery = null;
     final qrRace = _qrRace;
     _qrRace = null;
     qrRace?.cancel();
@@ -2182,15 +1611,11 @@ class VoicingConnectionController extends ChangeNotifier {
       unawaited(subscription.cancel());
     }
     unawaited(_networkProvider.dispose());
-    final links = _links.values.toList(growable: false);
-    _links.clear();
-    _activeDeviceKey = null;
+    final links = _devices.takeAll();
     for (final link in links) {
       _disposeLink(link);
     }
-    textController.removeListener(_onTextControllerChanged);
     textController.dispose();
     super.dispose();
   }
-
 }

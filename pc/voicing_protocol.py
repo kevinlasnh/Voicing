@@ -72,12 +72,21 @@ def build_connected_message(
     }
 
 
-def build_ack_message(clear_input: bool = True) -> dict:
-    return {
+def build_ack_message(
+    clear_input: bool = True, *, request_id: int | None = None, applied: bool | None = None,
+) -> dict:
+    """旧客户端仍收到原三字段。新版将注入结果与清框指令分开，尤其是
+    shadow 成功和失败都不能立即清框，但只有成功才允许后续自动回车。
+    """
+    message = {
         "type": TYPE_ACK,
-        "message": "Text received and typed",
+        "message": "Text received and typed" if applied is not False else "Input not applied",
         "clear_input": clear_input,
     }
+    if request_id is not None:
+        message["request_id"] = request_id
+        message["applied"] = clear_input if applied is None else applied
+    return message
 
 
 def build_pong_message(sync_enabled: bool) -> dict:
@@ -94,8 +103,9 @@ def build_sync_state_message(sync_enabled: bool) -> dict:
     }
 
 
-def build_sync_disabled_message() -> dict:
+def build_sync_disabled_message(*, request_id: int | None = None) -> dict:
     return {
+        **({"request_id": request_id} if request_id is not None else {}),
         "type": TYPE_SYNC_DISABLED,
         "sync_enabled": False,
         "message": "Sync is disabled on PC",
@@ -106,8 +116,11 @@ def build_text_message(
     content: str,
     auto_enter: bool = False,
     send_mode: str = TEXT_SEND_MODE_SUBMIT,
+    *,
+    request_id: int | None = None,
 ) -> dict:
     return {
+        **({"request_id": request_id} if request_id is not None else {}),
         "type": TYPE_TEXT,
         "content": content,
         "auto_enter": auto_enter,

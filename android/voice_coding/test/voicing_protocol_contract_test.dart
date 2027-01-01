@@ -62,6 +62,33 @@ void main() {
     );
   });
 
+  test('回执编号兼容旧版，明确区分 shadow 成功与失败', () {
+    final optional = contract['optional_fields'] as Map<String, dynamic>;
+    final legacy = VoicingProtocol.buildTextMessage('hello');
+    final numbered = VoicingProtocol.buildTextMessage('hello', requestId: 12);
+    expect(numbered.keys.toSet().difference(legacy.keys.toSet()),
+        (optional['text'] as List).toSet());
+    expect(numbered['request_id'], 12);
+    expect(contract['text_send_modes'], [
+      VoicingProtocol.textSendModeSubmit,
+      VoicingProtocol.textSendModeShadow,
+      VoicingProtocol.textSendModeCommit,
+    ]);
+    expect(optional['ack'], ['request_id', 'applied']);
+    expect(optional['sync_disabled'], ['request_id']);
+    final ack = {'type': 'ack', 'clear_input': false};
+    expect(VoicingProtocol.applied(ack, shadow: true), isTrue);
+    expect(VoicingProtocol.applied(ack, shadow: false), isFalse);
+    expect(
+        VoicingProtocol.applied({...ack, 'request_id': 12, 'applied': false},
+            shadow: true),
+        isFalse);
+    expect(
+        VoicingProtocol.applied({...ack, 'request_id': 12, 'applied': true},
+            shadow: true),
+        isTrue);
+  });
+
   test('server message types match contract', () {
     final messages = contract['messages'] as Map<String, dynamic>;
     final serverMessages = messages['server_to_client'] as Map<String, dynamic>;

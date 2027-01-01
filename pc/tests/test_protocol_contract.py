@@ -12,6 +12,7 @@ from voicing_protocol import (
     QR_PAYLOAD_TYPE,
     QR_PAYLOAD_VERSION,
     SERVER_TO_CLIENT_TYPES,
+    TEXT_SEND_MODE_COMMIT,
     TEXT_SEND_MODE_SHADOW,
     TEXT_SEND_MODE_SUBMIT,
     UDP_BROADCAST_PORT,
@@ -85,6 +86,24 @@ class ProtocolContractTests(unittest.TestCase):
 
         self.assertTrue(build_ack_message()["clear_input"])
         self.assertFalse(build_ack_message(clear_input=False)["clear_input"])
+
+    def test_optional_delivery_receipt_preserves_legacy_shapes(self):
+        optional = self.contract["optional_fields"]
+        legacy = self.contract["messages"]
+        self.assertEqual(set(self.contract["text_send_modes"]), {
+            TEXT_SEND_MODE_SUBMIT, TEXT_SEND_MODE_SHADOW, TEXT_SEND_MODE_COMMIT,
+        })
+        for direction, kind, sample in (
+            ("client_to_server", "text", build_text_message("x", request_id=19)),
+            ("server_to_client", "ack", build_ack_message(False, request_id=19, applied=True)),
+            ("server_to_client", "sync_disabled", build_sync_disabled_message(request_id=19)),
+        ):
+            self.assertEqual(set(sample), set(legacy[direction][kind]) | set(optional[kind]))
+            self.assertEqual(sample["request_id"], 19)
+        shadow = build_ack_message(False, request_id=91, applied=True)
+        self.assertFalse(shadow["clear_input"])
+        self.assertTrue(shadow["applied"])
+        self.assertFalse(build_ack_message(False, request_id=91, applied=False)["applied"])
 
     def test_qr_payload_builder_matches_contract(self):
         qr_contract = self.contract["qr_payload"]

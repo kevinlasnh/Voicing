@@ -1,5 +1,6 @@
 import json
 import socket
+import threading
 import uuid
 from dataclasses import dataclass
 from pathlib import Path
@@ -9,6 +10,7 @@ from platform_utils import get_data_dir, get_platform
 
 
 DEVICE_FILE_NAME = "device.json"
+_IDENTITY_LOCK = threading.Lock()
 
 
 @dataclass(frozen=True)
@@ -23,7 +25,13 @@ def get_device_file_path(data_dir: Optional[Path] = None) -> Path:
 
 
 def get_or_create_device_identity(data_dir: Optional[Path] = None) -> DeviceIdentity:
-    path = get_device_file_path(data_dir)
+    # 首次启动时二维码预热与手机重连可能同时到达。把「读→生成→替换」
+    # 放在同一个临界区，避免两线程各自生成 ID 或争用同名临时文件。
+    with _IDENTITY_LOCK:
+        return _load_identity(get_device_file_path(data_dir))
+
+
+def _load_identity(path: Path) -> DeviceIdentity:
     data = _read_device_file(path)
 
     device_id = _normalize_device_id(data.get("device_id"))
@@ -67,7 +75,7 @@ def _read_device_file(path: Path) -> dict:
             return {}
         data = json.loads(path.read_text(encoding="utf-8"))
         return data if isinstance(data, dict) else {}
-    except (OSError, json.JSONDecodeError):
+    except (FileNotFoundError, UnicodeDecodeError, json.JSONDecodeError):
         return {}
 
 

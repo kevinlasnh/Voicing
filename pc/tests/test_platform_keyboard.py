@@ -46,7 +46,7 @@ class PlatformKeyboardTests(unittest.TestCase):
 
     def test_type_text_at_cursor_restores_clipboard_and_auto_enters(self):
         clipboard = MagicMock()
-        clipboard.paste.return_value = "old"
+        clipboard.paste.side_effect = ["old", "hello", "hello"]
         with patch("platform_keyboard.ensure_runtime_supported"):
             with patch("platform_keyboard._get_clipboard_backend", return_value=clipboard):
                 with patch("platform_keyboard.paste_from_clipboard") as mock_paste:
@@ -60,7 +60,7 @@ class PlatformKeyboardTests(unittest.TestCase):
                                 restore_delay_sec=0.4,
                             )
 
-        clipboard.paste.assert_called_once()
+        self.assertEqual(clipboard.paste.call_count, 3)
         self.assertEqual(clipboard.copy.call_args_list[0].args, ("hello",))
         self.assertEqual(clipboard.copy.call_args_list[1].args, ("old",))
         mock_paste.assert_called_once()
@@ -70,7 +70,7 @@ class PlatformKeyboardTests(unittest.TestCase):
 
     def test_type_text_at_cursor_without_auto_enter(self):
         clipboard = MagicMock()
-        clipboard.paste.return_value = "old"
+        clipboard.paste.side_effect = ["old", "hello", "hello"]
         with patch("platform_keyboard.ensure_runtime_supported"):
             with patch("platform_keyboard._get_clipboard_backend", return_value=clipboard):
                 with patch("platform_keyboard.paste_from_clipboard"):
@@ -84,7 +84,7 @@ class PlatformKeyboardTests(unittest.TestCase):
 
     def test_type_text_at_cursor_restores_clipboard_when_paste_fails(self):
         clipboard = MagicMock()
-        clipboard.paste.return_value = "old"
+        clipboard.paste.side_effect = ["old", "hello", "hello"]
         with patch("platform_keyboard.ensure_runtime_supported"):
             with patch("platform_keyboard._get_clipboard_backend", return_value=clipboard):
                 with patch("platform_keyboard.paste_from_clipboard", side_effect=RuntimeError("boom")):
@@ -96,6 +96,51 @@ class PlatformKeyboardTests(unittest.TestCase):
         self.assertEqual(clipboard.copy.call_args_list[0].args, ("hello",))
         self.assertEqual(clipboard.copy.call_args_list[1].args, ("old",))
         event_factory.return_value.wait.assert_called_once_with(0.1)
+
+    def test_copy_during_paste_keeps_new_clipboard(self):
+        clipboard = MagicMock()
+        clipboard.paste.side_effect = ["old", "hello", "用户刚复制的文字"]
+        with (
+            patch("platform_keyboard.ensure_runtime_supported"),
+            patch("platform_keyboard._get_clipboard_backend", return_value=clipboard),
+            patch("platform_keyboard.paste_from_clipboard") as paste,
+        ):
+            platform_keyboard.type_text_at_cursor("hello", restore_delay_sec=0)
+        clipboard.copy.assert_called_once_with("hello")
+        paste.assert_called_once()
+
+    def test_clipboard_read_or_copy_failure_never_pastes_old_text(self):
+        for reads in ([OSError("clipboard unavailable")], ["old", "old", "old"]):
+            clipboard = MagicMock()
+            clipboard.paste.side_effect = reads
+            with (
+                patch("platform_keyboard.ensure_runtime_supported"),
+                patch("platform_keyboard._get_clipboard_backend", return_value=clipboard),
+                patch("platform_keyboard.paste_from_clipboard") as paste,
+                patch("platform_keyboard.press_enter") as enter,
+                self.assertRaises((OSError, RuntimeError)),
+            ):
+                platform_keyboard.type_text_at_cursor("hello", True, 0, 0)
+            paste.assert_not_called()
+            enter.assert_not_called()
+            if len(reads) == 1:
+                clipboard.copy.assert_not_called()
+
+    def test_pause_after_paste_suppresses_enter_and_restores_clipboard(self):
+        clipboard = MagicMock()
+        clipboard.paste.side_effect = ["old", "hello", "hello"]
+        allowed = MagicMock(side_effect=[True, True, True, False])
+        with (
+            patch("platform_keyboard.ensure_runtime_supported"),
+            patch("platform_keyboard._get_clipboard_backend", return_value=clipboard),
+            patch("platform_keyboard.paste_from_clipboard") as paste,
+            patch("platform_keyboard.press_enter") as enter,
+            self.assertRaises(InterruptedError),
+        ):
+            platform_keyboard.type_text_at_cursor("hello", True, 0, 0, may_continue=allowed)
+        paste.assert_called_once()
+        enter.assert_not_called()
+        self.assertEqual(clipboard.copy.call_args_list[-1].args, ("old",))
 
     def test_remote_desktop_portal_availability_checks_keyboard_bit(self):
         backend = platform_keyboard.RemoteDesktopPortalKeyboardBackend()
@@ -257,7 +302,7 @@ class PlatformKeyboardTests(unittest.TestCase):
 
     def test_type_text_at_cursor_copies_wayland_text_to_primary_selection(self):
         clipboard = MagicMock()
-        clipboard.paste.return_value = "old"
+        clipboard.paste.side_effect = ["old", "hello", "hello"]
         with patch("platform_keyboard.ensure_runtime_supported"):
             with patch("platform_keyboard._get_clipboard_backend", return_value=clipboard):
                 with patch("platform_keyboard.paste_from_clipboard"):
@@ -278,13 +323,13 @@ class PlatformKeyboardTests(unittest.TestCase):
 
     def test_type_text_at_cursor_restores_primary_selection_when_available(self):
         clipboard = MagicMock()
-        clipboard.paste.return_value = "old"
+        clipboard.paste.side_effect = ["old", "hello", "hello"]
         with patch("platform_keyboard.ensure_runtime_supported"):
             with patch("platform_keyboard._get_clipboard_backend", return_value=clipboard):
                 with patch("platform_keyboard.paste_from_clipboard"):
                     with patch("platform_keyboard._is_linux_wayland", return_value=True):
                         with patch("platform_keyboard.shutil.which", return_value="/usr/bin/wl-copy"):
-                            with patch("platform_keyboard._paste_primary_selection_if_supported", return_value="old-primary"):
+                            with patch("platform_keyboard._paste_primary_selection_if_supported", side_effect=["old-primary", "hello"]):
                                 with patch("platform_keyboard.system_subprocess_env", return_value={"PATH": "/usr/bin"}):
                                     with patch("platform_keyboard.subprocess.run") as mock_run:
                                         platform_keyboard.type_text_at_cursor("hello")

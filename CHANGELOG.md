@@ -15,6 +15,36 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [2.11.0] - 2027-01-01
+
+### Android
+
+- Long-press any paired computer under More → Device selection to edit its name on this phone. New devices use the computer’s original name. Clear the field and save to restore that name. The trash button asks for confirmation before unpairing.
+- Kept the two-column layout, type and scrolling for long names. Cool glass highlights replace warm tints. Menus scroll above the keyboard and the editor shows the current target. Fixed scan cancellation, rotation and back navigation.
+- The release job checks the installed version metadata, configuration and every Material icon glyph used by the app.
+
+### Desktop and connections
+
+- On Ubuntu 22.04+ GNOME X11, the tray waits for the host at login. It blinks gently while waiting, stays lit when connected and turns grey when sync is paused. Short connection probes no longer change the icon. Autostart reflects the saved setting.
+- The pairing code includes only active listeners. Network changes preserve healthy listeners and retry failed addresses. Each phone session rechecks the paired computer’s identity.
+- Separated device storage, sockets, delivery tracking, server listeners and desktop input. Late receipts cannot clear another draft. Auto Enter waits for confirmed speech. Desktop writes are serialized and clipboard restoration respects subsequent user edits.
+- Install the complete APK over the previous version and update the desktop to use the new optional receipts. Existing QR codes and paired devices remain compatible. Use a trusted network.
+
+### 手机端
+
+- 在「更多功能操作 → 设备选择」长按任意电脑，即可编辑它在这台手机上的名字。首次配对默认用电脑原名，清空后保存可恢复原名。解绑改为点编辑框里的垃圾桶并再次确认。
+- 保留双列气泡、原字体和长名称往返滚动，去掉偏黄配色，增加冷色玻璃高光。键盘弹出时菜单可独立滚动，输入区下方提示当前电脑。修复取消扫码、旋转与返回时的状态问题。
+- 发布时直接核对成品 APK 的版本、配置和应用引用的所有 Material 图标字形。
+
+### 桌面端与连接
+
+- Ubuntu 22.04+ GNOME X11 登录时等待托盘就绪。待连接时图标柔和明暗交替，连接后常亮，暂停同步时变灰。过滤短暂探测造成的跳闪，开机自启勾选按实际设置更新。
+- 配对码只显示已监听的地址。网络变化时保留正常监听，单独重试失败地址。手机建立正式连接时再次核对设备身份。
+- 将设备存储、网络连接、发送确认、桌面监听和输入执行分开管理。迟到的回执不会清空其他草稿，自动回车等待语音分段确认。桌面串行输入，恢复剪贴板前检查用户是否复制了新内容。
+- 请完整覆盖安装 APK，配合新版桌面端使用可选回执字段。保留原有扫码方式和配对记录，请在可信网络中使用。
+
+---
+
 ## [2.10.9] - 2026-12-16
 
 ### Changed

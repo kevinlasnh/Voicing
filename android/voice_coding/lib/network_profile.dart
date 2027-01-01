@@ -80,7 +80,12 @@ class Ipv4 {
     }
     var result = 0;
     for (final part in parts) {
-      if (part.isEmpty || part.length > 3) {
+      // Android、Dart 和桌面端必须把地址解析为同一个主机。拒绝带符号、
+      // 空白和歧义前导零的段，避免 int.tryParse 接受非点分十进制形式。
+      if (part.isEmpty ||
+          part.length > 3 ||
+          (part.length > 1 && part.startsWith('0')) ||
+          part.codeUnits.any((digit) => digit < 0x30 || digit > 0x39)) {
         return null;
       }
       final octet = int.tryParse(part);
@@ -286,8 +291,8 @@ class NetworkSnapshot {
       interfaces.any((item) => Ipv4.isTailscaleCgnat(item.ip));
 
   /// 是否至少有一个非 VPN 的私有 LAN 接口（说明手机当前有可用的局域网）。
-  bool get hasPrivateLan => interfaces
-      .any((item) => !item.isVpn && Ipv4.isPrivateLan(item.ip));
+  bool get hasPrivateLan =>
+      interfaces.any((item) => !item.isVpn && Ipv4.isPrivateLan(item.ip));
 
   /// 代表性接口：优先非 VPN 私网接口，其次任意非 VPN 接口，最后 VPN 接口。
   NetworkInterfaceInfo? get primaryInterface {
@@ -353,7 +358,8 @@ class NetworkSnapshot {
   SavedAddressNetworkContext networkContextFor(String ip) {
     final iface = interfaceContaining(ip);
     if (iface == null) {
-      return const SavedAddressNetworkContext(networkKey: '', networkKind: 'unknown');
+      return const SavedAddressNetworkContext(
+          networkKey: '', networkKind: 'unknown');
     }
     return SavedAddressNetworkContext(
       networkKey: networkKey,

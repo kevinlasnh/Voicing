@@ -41,13 +41,27 @@ class VoicingProtocol {
     String content, {
     bool autoEnter = false,
     String sendMode = textSendModeSubmit,
+    int? requestId,
   }) {
     return {
+      // 请求编号仅在当前 WebSocket 内有意义，老桌面端会忽略这个可选字段。
+      if (requestId != null) 'request_id': requestId,
       'type': typeText,
       'content': content,
       'auto_enter': autoEnter,
       'send_mode': sendMode,
     };
+  }
+
+  /// 老版桌面仅有 clear_input，shadow 成功时同样为 false。
+  /// 只有明确的布尔字段才能清框，拒绝残缺或形状错误的消息。
+  static bool applied(Map<String, dynamic> reply, {required bool shadow}) {
+    if (reply['type'] != typeAck || reply['clear_input'] is! bool) {
+      return false;
+    }
+    if (reply.containsKey('applied')) return reply['applied'] == true;
+    return !reply.containsKey('request_id') &&
+        (shadow || reply['clear_input'] == true);
   }
 
   static Map<String, dynamic> buildPingMessage() {

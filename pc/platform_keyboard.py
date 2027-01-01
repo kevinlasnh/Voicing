@@ -6,7 +6,7 @@ import subprocess
 import threading
 import uuid
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Callable
 
 from platform_utils import ensure_runtime_supported, get_platform, is_wayland_session, system_subprocess_env
 
@@ -137,33 +137,50 @@ def type_text_at_cursor(
     auto_enter: bool = False,
     enter_delay_sec: float = 0.2,
     restore_delay_sec: float = 0.1,
+    may_continue: Callable[[], bool] | None = None,
 ) -> None:
-    """Paste Unicode text at the current cursor and optionally press Enter."""
+    """仅在仍持有本次粘贴内容时恢复旧文本，保留用户中途的复制操作。"""
     ensure_runtime_supported()
     clipboard = _get_clipboard_backend()
 
-    try:
-        old_clipboard = clipboard.paste()
-    except Exception:
-        old_clipboard = ""
+    def check_active() -> None:
+        # 剪贴板读取、热键模拟和等待均可能跨越一次暂停/恢复。逐步核验
+        # 本次输入的许可，防止已经排队的按键在关掉同步后继续执行。
+        if may_continue is not None and not may_continue():
+            raise InterruptedError("同步已暂停或连接代次已变化")
+
+    check_active()
+    old_clipboard = clipboard.paste()
     old_primary = _paste_primary_selection_if_supported()
 
+    copied = False
     copied_primary = False
     try:
+        check_active()
         clipboard.copy(text)
+        copied = True
         copied_primary = _copy_to_primary_selection_if_supported(text)
+        # 某些系统剪贴板后端写入失败时不抛异常，不能误把用户原内容粘贴出去。
+        if clipboard.paste() != text:
+            raise RuntimeError("剪贴板写入校验未通过")
+        check_active()
         paste_from_clipboard()
 
         if auto_enter:
             threading.Event().wait(enter_delay_sec)
+            check_active()
             press_enter()
     finally:
-        threading.Event().wait(restore_delay_sec)
-        try:
-            clipboard.copy(old_clipboard)
-        except Exception:
-            pass
-        if copied_primary and old_primary is not None:
+        if copied:
+            threading.Event().wait(restore_delay_sec)
+            try:
+                if clipboard.paste() == text and old_clipboard != text:
+                    clipboard.copy(old_clipboard)
+            except Exception:
+                # 读取失败时无法证明所有权，禁止再次写入覆盖用户内容。
+                pass
+        if (copied_primary and old_primary is not None
+                and _paste_primary_selection_if_supported() == text):
             _copy_to_primary_selection_if_supported(old_primary)
 
 

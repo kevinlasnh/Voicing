@@ -10,7 +10,6 @@
 from __future__ import annotations
 
 import threading
-from typing import Optional
 
 from PyQt5.QtCore import QObject, pyqtSignal
 
@@ -21,6 +20,8 @@ class UiSignals(QObject):
     """asyncio 线程 -> Qt 主线程的信号桥。"""
 
     qr_scan_succeeded = pyqtSignal(str)
+    connections_changed = pyqtSignal()
+    listeners_changed = pyqtSignal()
 
 
 class AppState:
@@ -33,8 +34,8 @@ class AppState:
         self.tray_icon = None
         self.ws_port = WEBSOCKET_PORT
         self.connected_clients = set()
-        self.blink_state = False  # 图标闪烁状态
-        self.blink_timer: Optional[threading.Timer] = None
+        # 每次切换同步开关都会使旧注入任务失效，快速暂停又恢复也不能执行积压回车。
+        self._input_generation = 0
         self.log_file = None  # 日志文件路径
         self.lock = threading.Lock()  # 保护共享状态
         self.shutdown_event = threading.Event()  # 用于优雅退出
@@ -42,6 +43,38 @@ class AppState:
         self.ui_signals = None  # Qt UI 线程信号桥
         self.server_loop = None  # WebSocket server 所属 asyncio event loop
         self.ws_thread = None  # WebSocket server 线程（退出兜底时要有界等待）
+
+    def set_sync_enabled(self, enabled: bool) -> bool:
+        with self.lock:
+            if self.sync_enabled == enabled:
+                return False
+            self.sync_enabled = enabled
+            self._input_generation += 1
+            return True
+
+    def input_generation(self) -> int | None:
+        with self.lock:
+            return self._input_generation if self.sync_enabled and self.running else None
+
+    def tray_snapshot(self) -> tuple[bool, int]:
+        """Qt 一次读取同步状态与在线数，不跨线程读取正在修改的集合。"""
+        with self.lock:
+            return self.sync_enabled, len(self.connected_clients)
+
+    def client_snapshot(self) -> tuple:
+        with self.lock:
+            return tuple(self.connected_clients)
+
+    def set_client_online(self, client, online: bool) -> None:
+        with self.lock:
+            if online:
+                self.connected_clients.add(client)
+            else:
+                self.connected_clients.discard(client)
+        # 锁外排队给主线程。Qt 重新读取最新快照，不会回放积压的过期状态。
+        signals = self.ui_signals
+        if signals is not None and self.running:
+            signals.connections_changed.emit()
 
 
 state = AppState()

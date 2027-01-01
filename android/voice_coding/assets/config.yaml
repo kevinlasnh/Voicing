@@ -1,0 +1,8 @@
+# 随 APK 打包，只读。各时间均以毫秒为单位，历史条数仅限当前进程。
+shadow_quiet_ms: 700
+history_limit: 20
+receipt_timeout_ms: 15000
+qr_keyboard_delay_ms: 280
+qr_settle_ms: 1000
+qr_error_interval_ms: 1400
+log_limit_bytes: 524288

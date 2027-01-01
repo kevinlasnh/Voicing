@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'network_profile.dart';
 import 'server_address_book.dart';
 
 /// 已配对服务器（2026-11-20 起 schemaVersion = 2）。
@@ -21,6 +22,7 @@ class SavedServer {
     this.ips = const [],
     required this.port,
     required this.name,
+    this.localName = '',
     required this.os,
     required this.lastConnectedTs,
     this.addresses = ServerAddressBook.empty,
@@ -32,6 +34,9 @@ class SavedServer {
   final List<String> ips;
   final int port;
   final String name;
+
+  /// 手机本地备注，独立于握手返回的电脑名。旧数据缺少此字段时继续显示原名。
+  final String localName;
   final String os;
   final int lastConnectedTs;
 
@@ -45,10 +50,14 @@ class SavedServer {
   ///
   /// 有 PC 的持久 `device_id` 时直接用它；早期手动 IP / 旧数据没有 device_id，
   /// 退化为 `legacy:ip:port`，保证同一台设备重复添加时能被识别而不是并列两份。
-  String get deviceKey =>
-      deviceId.isNotEmpty ? deviceId : 'legacy:$ip:$port';
+  String get deviceKey => deviceId.isNotEmpty ? deviceId : 'legacy:$ip:$port';
 
-  String get displayName => name.isNotEmpty ? name : ip;
+  String get originalName => name.isNotEmpty ? name : ip;
+  String get displayName => localName.isEmpty ? originalName : localName;
+
+  // 允许中英文、空格和 emoji。只去掉首尾空白并合并换行，保持菜单为单行。
+  static String normalizeName(String value) =>
+      value.replaceAll(RegExp(r'[\r\n\u2028\u2029]+'), ' ').trim();
 
   /// 地址簿（保证包含主地址与所有候选；无显式地址簿时按 v1 语义推导）。
   ServerAddressBook get addressBook {
@@ -68,10 +77,23 @@ class SavedServer {
         <dynamic>[...ips, ...addresses.ips],
       );
 
+  /// 配对只使用 IPv4 WebSocket 端点。扫码、手动输入、旧配置迁移和
+  /// 读盘共用这道边界，避免无效端口写入后每次启动都陷入重连。
+  static bool validEndpoint(String ip, int port) =>
+      Ipv4.isValid(ip) && port >= 1 && port <= 65535;
+
+  static int? readPort(Object? value) {
+    if (value is int) return value;
+    if (value is! String || !RegExp(r'^[0-9]+$').hasMatch(value.trim())) {
+      return null;
+    }
+    return int.tryParse(value.trim(), radix: 10);
+  }
+
   factory SavedServer.fromJson(Map<String, dynamic> json) {
     final ip = _readString(json['ip']);
-    final port = _readInt(json['port']);
-    if (ip.isEmpty || port == null) {
+    final port = readPort(json['port']);
+    if (port == null || !validEndpoint(ip, port)) {
       throw const FormatException('saved_server is missing ip or port');
     }
 
@@ -103,6 +125,7 @@ class SavedServer {
       ips: legacyIps,
       port: port,
       name: _readString(json['name']),
+      localName: normalizeName(_readString(json['local_name'])),
       os: _readString(json['os']),
       lastConnectedTs: lastConnectedTs,
       addresses: addressBook,
@@ -118,6 +141,7 @@ class SavedServer {
       'ips': candidateIps,
       'port': port,
       'name': name,
+      if (localName.isNotEmpty) 'local_name': localName,
       'os': os,
       'last_connected_ts': lastConnectedTs,
       'addresses': addressBook.toJson(),
@@ -131,6 +155,7 @@ class SavedServer {
     List<String>? ips,
     int? port,
     String? name,
+    String? localName,
     String? os,
     int? lastConnectedTs,
     ServerAddressBook? addresses,
@@ -142,6 +167,7 @@ class SavedServer {
       ips: ips ?? this.ips,
       port: port ?? this.port,
       name: name ?? this.name,
+      localName: localName ?? this.localName,
       os: os ?? this.os,
       lastConnectedTs: lastConnectedTs ?? this.lastConnectedTs,
       addresses: addresses ?? this.addresses,
@@ -154,6 +180,7 @@ class SavedServer {
     }
 
     return copyWith(
+      localName: localName.isEmpty ? previous.localName : localName,
       ips: normalizeIpCandidates(
         ip,
         <dynamic>[
@@ -175,6 +202,7 @@ class SavedServer {
     }
     final mergedBook = addressBook.merge(previous.addressBook.addresses);
     return copyWith(
+      localName: localName.isEmpty ? previous.localName : localName,
       ips: normalizeIpCandidates(
         ip,
         <dynamic>[
@@ -210,7 +238,7 @@ class SavedServer {
 
     void add(dynamic value) {
       final ip = _readString(value);
-      if (ip.isNotEmpty && !candidates.contains(ip)) {
+      if (Ipv4.isValid(ip) && !candidates.contains(ip)) {
         candidates.add(ip);
       }
     }
@@ -254,6 +282,7 @@ class SavedServer {
         _listEquals(other.candidateIps, candidateIps) &&
         other.port == port &&
         other.name == name &&
+        other.localName == localName &&
         other.os == os &&
         other.lastConnectedTs == lastConnectedTs &&
         other.addressBook == addressBook;
@@ -266,6 +295,7 @@ class SavedServer {
         Object.hashAll(candidateIps),
         port,
         name,
+        localName,
         os,
         lastConnectedTs,
         addressBook,
@@ -410,7 +440,11 @@ class SavedServerStore {
                 ? legacy
                 : current;
             final other = identical(base, legacy) ? current : legacy;
-            final reconciled = base.mergeAddressHistoryFrom(other);
+            // 本机列表对备注有最终决定权。旧版镜像可以更新主机名和地址，
+            // 不能覆盖已保存的备注，也不能让已清空的备注复活。
+            final reconciled = base
+                .mergeAddressHistoryFrom(other)
+                .copyWith(localName: current.localName);
             if (reconciled != current) {
               merged[index] = reconciled;
               changed = true;
@@ -513,10 +547,25 @@ class SavedServerStore {
       'schema_version': savedServersSchemaVersion,
       'servers': servers.map((server) => server.toJson()).toList(),
     };
-    await prefs.setString(savedServersKey, json.encode(payload));
-    await prefs.setString(SavedServerStore.activeDeviceKey, activeServer.deviceKey);
-    // 兼容字段：旧版本只认单台 saved_server，写入当前活跃设备。
-    await prefs.setString(savedServerKey, json.encode(activeServer.toJson()));
+    // SharedPreferences 会先改内存缓存，写盘失败可能只返回 false。
+    // 否则「保存」看似成功，重启却丢失刚设置的名称。失败时重新读取持久值，
+    // 避免下一次从插件缓存读到未落盘的备注。
+    Future<void> write(String key, String value) async {
+      if (prefs.getString(key) == value) return;
+      if (!await prefs.setString(key, value)) {
+        throw StateError('未能写入设备设置 $key');
+      }
+    }
+
+    try {
+      await write(savedServersKey, json.encode(payload));
+      await write(SavedServerStore.activeDeviceKey, activeServer.deviceKey);
+      // 兼容字段：旧版本只认单台 saved_server，写入当前活跃设备。
+      await write(savedServerKey, json.encode(activeServer.toJson()));
+    } catch (_) {
+      await prefs.reload();
+      rethrow;
+    }
   }
 
   Future<void> clear() async {
@@ -585,7 +634,8 @@ class SavedServerStore {
           continue;
         }
         try {
-          servers.add(SavedServer.fromJson(Map<String, dynamic>.from(rawServer)));
+          servers
+              .add(SavedServer.fromJson(Map<String, dynamic>.from(rawServer)));
         } catch (_) {
           // 单条损坏只跳过这条，不让整份列表失效。
         }
@@ -601,8 +651,8 @@ class SavedServerStore {
   ) async {
     final ip = prefs.getString(legacyManualServerIpKey)?.trim();
     final rawPort = prefs.get(legacyManualServerPortKey);
-    final port = SavedServer.readInt(rawPort);
-    if (ip == null || ip.isEmpty || port == null) {
+    final port = SavedServer.readPort(rawPort);
+    if (ip == null || port == null || !SavedServer.validEndpoint(ip, port)) {
       return null;
     }
 

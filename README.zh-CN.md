@@ -9,7 +9,7 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![GitHub release](https://img.shields.io/github/v/release/kevinlasnh/Voicing)](https://github.com/kevinlasnh/Voicing/releases/latest)
 [![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux%20%7C%20Android-blueviolet)](#)
-[![Version](https://img.shields.io/badge/version-2.10.9-green)](#)
+[![Version](https://img.shields.io/badge/version-2.11.0-green)](#)
 
 [English](README.md) | **简体中文**
 
@@ -27,31 +27,31 @@ Voicing 把手机的语音输入法变成电脑的"嘴"——你在手机上说�
 
 - **扫码配对连接** — 首次扫描 PC 端二维码即可保存设备；之后每扫一台新 PC 都会追加到已配对列表，不会覆盖之前的设备
 - **多台 PC 同时在线** — 同一 WiFi 下可以配对多台电脑并同时保持连接：每台设备都有独立的 WebSocket、心跳、重连退避与候选竞速
-- **设备选择** — 在「更多功能操作 → 设备选择」切换发送目标；向左弹出的二级菜单与「更多功能操作」菜单一样由独立圆角气泡单元格组成，列出全部已配对设备与状态灯，当前目标保持与点击菜单单元格相同的常驻高亮，并在行尾显示与开启态「自动 Enter」一致的绿色对勾（每个单元格都预留该位置，文本宽度不抖动）；点选后菜单不收起，只有点击菜单外区域才关闭；名称过长时像音乐播放器歌名一样缓慢滚动；长按设备单元格并确认即可解绑
+- **设备选择与改名** — 打开「更多功能操作 → 设备选择」，点按设备切换发送目标，绿色对勾标记当前电脑。长按任意设备可编辑它在本机的显示名。
 - **跨网络秒级重连** — 每个保存的地址都会记录它在哪个手机网络成功过（schema v2 地址簿），按当前网络自适应排序并**并行竞速**拨号；同一台电脑在家/公司等多个网络各扫码一次后，回到任一网络约 1~2 秒自动连回，无需重扫
 - **无广播依赖** — 手机端启动后直接尝试已保存设备的 IP 池，不再依赖 UDP 广播发现
 - **PC 端运行时刷新网络地址** — 电脑切换到新局域网后，QR 码和 WebSocket 监听会自动刷新，无需重启桌面端
-- **QR 只发布实际监听 IP** — WebSocket 监听启动后，二维码只优先展示桌面端实际绑定成功的地址
+- **实时二维码** — 只展示实际监听成功的地址。网络不可用时显示等待提示，恢复后自动换回二维码。
 - **物理网卡优先 + Tailscale 兜底** — 双端优先走真实 WiFi/LAN；PC 端另外把 Tailscale 地址写进 QR 作为兜底，手机侧对该地址走 VPN 隧道，因此即使 Android 禁止 socket 绕过 VPN 也仍然连得上
 - **语音自动发送** — 说完话文字自动打过去，不需要手动操作
-- **自动 Enter** — 可选开关，开启后说完话文字就被自动提交给 Agent 执行，无需手动在键盘上按回车键
+- **自动 Enter** — 默认关闭。两端升级到 2.11.0 后，手机等待语音停顿和所有分段确认完成，才通知电脑按一次回车。
 - **手动发送也行** — 按回车手动发送，适合需要编辑的场景
 - **撤回支持** — 发错了？一键撤回上次输入
 - **断线自动恢复** — 手机息屏再亮屏，优先保持已连接显示并快速恢复
-- **Linux 粘贴稳定** — GNOME Wayland 下统一发送普通 Ctrl+V，不再探测终端焦点，粘贴结果不受辅助功能总线状态影响
+- **Linux 桌面端（测试版）** — 支持 Ubuntu 22.04 及以上版本的 GNOME X11，托盘使用系统原生菜单。
 - **跨平台** — 桌面端代码支持 Windows / macOS / Linux，手机端为 Android；官方产物覆盖 Windows、Linux 与 Android，macOS 需从源码构建
-- **体积小巧** — APK 约 32MB、桌面端约 50–60MB；Linux DEB 会自动安装声明的桌面集成依赖
+- **安装** — Linux DEB 声明了桌面集成依赖。各安装包的实际大小和校验值见对应发布页。
 
 ## 快速开始
 
 ### 1. 下载
 
-从 [Releases](https://github.com/kevinlasnh/Voicing/releases/latest) 下载对应平台文件：
+从 [发布列表](https://github.com/kevinlasnh/Voicing/releases) 选择对应平台的安装包。
 
 | 平台 | 文件 | 要求 |
 |------|------|------|
-| Windows | `voicing-windows-x64.exe` | Win 10/11 (64-bit) |
-| Linux | `voicing-linux-amd64.deb` 或 `voicing-linux-x86_64` | Ubuntu 22.04+ GNOME X11，或具备 RemoteDesktop portal 的 GNOME Wayland |
+| Windows | `voicing-windows-x64.exe` | Windows 10/11 x64，仅推送标签的完整发布提供 |
+| Linux | `voicing-linux-amd64.deb` 或 `voicing-linux-x86_64` | Ubuntu 22.04+ GNOME X11，需 `xclip` |
 | Android | `voicing.apk` | Android 5.0+ |
 
 Release 里同时提供 `SHA256SUMS.txt`，下载后可先校验 SHA-256 摘要再安装或运行。tag 发布固定产出上面 4 个构建产物（APK、Windows EXE、Linux DEB 与 Linux 独立二进制）加 `SHA256SUMS.txt`。
@@ -61,16 +61,16 @@ Release 里同时提供 `SHA256SUMS.txt`，下载后可先校验 SHA-256 摘要�
 ### 2. 连接
 
 ```
-电脑运行桌面端程序 → 开启热点 / 互联网共享 / 同一局域网 → 电脑端显示 QR 码 → 手机扫码连接
+电脑与手机连接同一可信网络 → 电脑托盘「显示 QR 码」→ 手机「更多功能操作 → 扫码连接」
 ```
 
 - **Windows**：运行 `voicing-windows-x64.exe`，开启"移动热点"
 - **macOS**：按「打包发布」从源码构建 `.app`，再开启"互联网共享"或连接同一局域网
-- **Linux**：安装 `voicing-linux-amd64.deb`，或对独立二进制执行 `chmod +x voicing-linux-x86_64` 后运行；开启 Wi-Fi 热点或连接同一局域网。GNOME Wayland 在 Voicing 启动或首次粘贴文字时可能会要求授权 RemoteDesktop 键盘会话
+- **Linux** — 安装 DEB，或为独立二进制添加执行权限。Wayland 会话下程序会在启动时提示并退出，请在登录界面选择 Ubuntu on Xorg。
 
-状态栏显示「已连接」就说明连上了；当前接收文字的电脑是「更多功能操作 → 设备选择」里保持高亮的那一行。
+顶部显示连接与同步状态。输入区下方会提示文字将发往哪台电脑。
 
-扫码成功后手机会记住这台电脑及其候选 IP 池，并记录每个地址在哪个网络成功过。每扫一台新 PC 都会追加到已配对列表而不是覆盖之前的设备，全部已配对电脑会并行尝试连接，因此可以多台同时在线；用「更多功能操作 → 设备选择」决定文字发往哪一台。同一台电脑在两个不同网络（例如家里 WiFi 和公司 WiFi、或手机热点）各扫码配对一次后，回到其中任一网络都会在约 1~2 秒内自动连回，不需要重新扫码：候选地址按当前网络自适应排序（本网络成功过 > 同网段 > Tailscale 兜底），并以并行竞速方式同时尝试，而不是串行等待。电脑端切换到新局域网后会自动刷新 QR 码和 WebSocket 监听地址；手机在新局域网重新扫码同一台 PC 时，会把新 IP 合并进候选池，不丢旧网络地址。从 2.9.14 升级会保留全部原有候选池，并把单台已保存设备自动迁移进多设备列表（存储 schema v3），无需重新扫码。
+每台电脑分别扫码一次。新增电脑会成为当前发送目标，其他连接继续保留。重扫同一 `device_id` 会合并地址历史并保留本机备注。请在可信网络中使用，配对码用于识别目标，WebSocket 传输未加密。
 
 ### 3. 使用
 
@@ -78,7 +78,7 @@ Release 里同时提供 `SHA256SUMS.txt`，下载后可先校验 SHA-256 摘要�
 2. 手机上切换到语音输入法，开始说话
 3. 文字自动出现在电脑上
 
-Linux/GNOME Wayland 下桌面端统一发送普通 Ctrl+V，不再区分终端和普通窗口，也不需要任何终端侧配置。注意终端程序默认不把 Ctrl+V 当粘贴（GNOME Terminal / Ghostty 等的粘贴快捷键是 Ctrl+Shift+V），所以桌面端现在面向的是浏览器、编辑器、聊天窗口等普通输入场景；终端内的粘贴请用终端自己的快捷键。
+Linux 向当前焦点窗口发送 Ctrl+V。许多终端使用 Ctrl+Shift+V，Voicing 不自动切换粘贴快捷键。
 
 > **推荐搭配**：[豆包输入法](https://shurufa.doubao.com/) + [大疆 Mic Mini](https://www.dji.com/cn/mic-mini) + [DJI Mic 系列手机接收器](https://store.dji.com/cn/product/dji-mic-series-mobile-receiver?vid=200571) —— 语音识别准确，领夹麦克风直连手机，体验最佳
 
@@ -88,12 +88,12 @@ Linux/GNOME Wayland 下桌面端统一发送普通 Ctrl+V，不再区分终端�
 
 - 语音输入完成后自动发送到电脑
 - 按回车手动发送
-- "自动 Enter"开关：语音分段输入时只在静默后统一按一次回车（默认关闭；关闭时行尾为红色叉号，开启时变为绿色对勾）
+- 「自动 Enter」关闭时显示红叉，开启时显示绿色对勾。搭配新版桌面端，如果发送失败或未收到确认，手机保留草稿并停止追加回车。请先核对电脑上的内容再重发。
 - "撤回上次输入"恢复刚才的文本
 - "刷新连接"手动重连
-- 「更多功能操作」下拉菜单的每个选项都是独立圆角气泡单元格（不再共用整块面板，也没有分割线）；相邻单元格间距一致，等于「更多功能操作」按钮到第一个选项的既有间距（8dp）
+- 两列圆角菜单保留 8 dp 间距。冷灰蓝表面带边缘高光和背景虚化。横屏或键盘弹出时，两列可独立滚动。
 - "扫码连接"（更多功能操作）把扫描到的 PC 追加到已配对列表；同一台 PC 重扫只合并地址历史
-- "设备选择"（更多功能操作里"扫码连接"下方）向左展开由独立气泡单元格组成的二级菜单，每台已配对设备一个单元格并显示状态灯；当前目标保持与点击菜单单元格相同的常驻高亮，并在行尾显示与开启态「自动 Enter」同位置/样式的绿色对勾（所有单元格都预留该位置，文本宽度不抖动）；名称过长时会缓慢来回滚动。文本、shadow 增量与 Auto Enter 只发往选中设备。长按设备单元格并确认即可解绑该设备
+- 点按设备切换目标后菜单保持展开，长名称会缓慢左右往返滚动。长按设备，输入名称后点「保存」。清空再保存可恢复电脑原名。要解绑，请点编辑框右上角的垃圾桶并确认。
 
 ### 电脑端
 
@@ -104,27 +104,27 @@ Linux/GNOME Wayland 下桌面端统一发送普通 Ctrl+V，不再区分终端�
 | 显示 QR 码 | 展示当前电脑的 Voicing 配对二维码 |
 | 同步输入 | 开关是否接收手机文字 |
 | 开机自启 | 通过系统机制登录后自动启动：Windows Run 注册表、macOS LaunchAgent、Linux GNOME autostart `.desktop` |
-| 打开日志 | 用记事本打开当天日志 |
+| 打开日志 | 用默认编辑器打开当天日志，文件不可用时打开日志目录 |
 | 退出应用 | 关闭程序 |
 
-托盘图标状态：
-- 闪烁 = 等待手机连接
-- 常亮 = 已连接
-- 灰色 = 同步已关闭
+托盘图标会随状态变化。
+- 等待手机连接时，图标亮暗各持续 850 毫秒，暗帧保留轮廓。
+- 有设备在线时保持常亮。连接数变化后等待 350 毫秒再切换，过滤短暂探测和瞬断。
+- 暂停同步时立即变灰并停止闪烁。修改开机自启后，菜单会按系统实际保存的状态更新勾选。
 
 ## 工作原理
 
-1. 桌面端展示包含 `device_id/ip/ips/port/name/os` 的配对二维码，运行中会刷新当前物理 IPv4 地址池，并优先使用 WebSocket 实际绑定成功的 IP
+1. 电脑端二维码包含 `device_id/ip/ips/port/name/os`。其中的地址来自当前监听成功的 IPv4 列表。
 2. 手机扫描二维码后做 WebSocket（端口 9527）连通性 probe，成功后把这台 PC 追加到已配对设备列表（同一 `device_id` 重扫会合并记录，不产生重复项）
 3. 手机端为每台已配对 PC 持久化多个候选 IP，热点和不同局域网地址都会保留，并记录每个地址在哪个网络成功过；已配对设备与当前发送目标按 schema v3 存储（`saved_servers` 列表加 `active_device_key`），旧单设备数据自动迁移，同时继续写一份单设备记录供降级兼容；同一 `device_id` 重新扫码会同时合并候选池与网络历史，不覆盖旧地址
 4. 全部已配对 PC 并发建链：每台都有独立心跳、重连退避和候选竞速，因此同一 WiFi 下可以有多台电脑同时在线
 5. 后续启动或手动刷新时，手机按当前网络给候选地址打分排序，并对最优的几个候选并行竞速（120ms 错峰、首个握手成功即胜出），不再依赖 UDP 广播发现
-6. PC 端 WebSocket server 会在地址池变化后重新绑定当前局域网 IP，避免继续监听旧网络地址
+6. 桌面端按地址增减监听并重试绑定失败的地址，其他网卡上的健康连接继续保留。
 7. QR payload 避免发布绑定失败的地址；macOS 网卡命名按保守策略处理，不再假设 `en0` 一定是 WiFi
 8. PC 端把局域网地址排在首位，并把 Tailscale 地址（经 `tailscale` CLI 读取）作为兜底候选一起写入 QR 且一并监听；Android 端对局域网目标按优先级绑定 WiFi Network（物理 WiFi → capability 受 VPN 影响的 WiFi → 继承 WiFi transport 的 VPN 网络），对 Tailscale CGNAT 段目标则走系统默认网络即 VPN 隧道
-9. 手机上的文字（语音输入或手动输入）实时发送到桌面端；配对多台 PC 时只发给「更多功能操作 → 设备选择」选中的那一台（shadow 增量与 Auto Enter 同样跟随该目标），其它设备的迟到 ACK 不会清空输入框
-10. 桌面端通过剪贴板粘贴文本，并在需要时补发一次 Enter；Linux X11 走常规 Ctrl+V 路径，GNOME Wayland 走 RemoteDesktop portal 键盘授权
-11. GNOME Wayland 统一发送普通 Ctrl+V：不再做终端焦点探测，也不再提供粘贴模式切换，粘贴行为完全确定
+9. 文本、语音增量和自动回车仅发往当前电脑。探测和正式建链分别校验已配对设备的身份。
+10. 桌面端串行执行各客户端的粘贴和回车。只有剪贴板仍是本次写入的内容才恢复原文本，暂停同步会取消尚未执行的旧输入。
+11. 新版通过可选的 `request_id` 与 `applied` 关联每次发送和执行结果，旧端仍按单条连接内的回执顺序处理。只有当前目标对未修改草稿的确认才能清空该草稿。
 
 ## 开发
 
@@ -140,7 +140,7 @@ pip install -r requirements.txt
 python voice_coding.py --dev
 
 # Android 端
-cd android/voice_coding
+cd ../android/voice_coding
 flutter pub get
 flutter run
 ```
@@ -152,7 +152,10 @@ Voicing/
 ├── pc/                          # 桌面端 (Python + PyQt5)
 │   ├── voice_coding.py          # 入口、装配与兼容导出层
 │   ├── network_interfaces.py    # 网卡发现/过滤、地址快照缓存
-│   ├── voicing_server.py        # WebSocket server、连接注册表、同步广播
+│   ├── voicing_server.py        # WebSocket 监听池和状态广播
+│   ├── client_registry.py       # 连接诊断
+│   ├── voicing_messages.py      # 消息校验、输入队列与回执
+│   ├── assets/config.yaml       # 桌面端运行参数
 │   ├── tray_ui.py               # 托盘图标与菜单（Linux 原生 QMenu）
 │   ├── qr_dialog.py             # QR 弹窗与扫码成功遮罩
 │   ├── voicing_tuning.py        # 全部可调参数与 VOICING_* 覆盖
@@ -168,7 +171,16 @@ Voicing/
 ├── android/voice_coding/        # Android 端 (Flutter)
 │   ├── lib/
 │   │   ├── main.dart            # UI 层（含「更多功能操作」与设备选择二级菜单）
-│   │   ├── menu_cell.dart       # 「更多功能操作」与设备选择菜单共用的独立气泡单元格
+│   │   ├── app_settings.dart    # 读取与校验移动端配置
+│   │   ├── manual_server_dialog.dart # 手动地址输入
+│   │   ├── menu_cell.dart       # 两列菜单共用单元格
+│   │   ├── glass_surface.dart   # 表面高光与反射
+│   │   ├── device_name_dialog.dart # 本机设备名编辑
+│   │   ├── device_directory.dart # 设备身份、顺序与排队存储
+│   │   ├── device_link.dart     # 单设备会话与握手校验
+│   │   ├── pairing.dart         # 配对码解析与校验
+│   │   ├── qr_scanner.dart      # 相机与扫码反馈
+│   │   ├── text_delivery.dart   # 草稿、语音与回执
 │   │   ├── voicing_connection_controller.dart  # 连接状态机
 │   │   ├── voicing_protocol.dart               # 协议常量
 │   │   ├── saved_server.dart    # 已配对 PC 持久化（schema v3 设备列表、v2 地址簿）
@@ -179,7 +191,10 @@ Voicing/
 │   │   ├── voicing_websocket.dart # Android WiFi-bound WebSocket / Dart fallback
 │   │   ├── app_theme.dart       # 主题与设计 token
 │   │   └── app_logger.dart      # 日志封装
-│   └── pubspec.yaml             # Flutter 依赖
+│   ├── assets/config.yaml       # 语音、扫码与日志参数
+│   ├── android/app/src/main/kotlin/com/voicecoding/app/ # Activity、原生连接与网络快照
+│   ├── tool/verify_apk.py       # 成品版本、配置与图标字形检查
+│   └── pubspec.yaml             # Flutter 依赖与应用版本
 ├── protocol/                    # 双端共享协议契约
 │   └── voicing_protocol_contract.json
 ├── .github/workflows/
@@ -191,35 +206,25 @@ Voicing/
 
 ### 打包发布
 
-正式发布通过 GitHub Actions 自动构建，只构建三个平台（Android / Windows / Linux）；macOS job 已删除，官方 Release 不再产出 macOS DMG。tag 发布固定产出 4 个构建产物（`voicing.apk`、`voicing-windows-x64.exe`、`voicing-linux-amd64.deb`、`voicing-linux-x86_64`）加 `SHA256SUMS.txt`：
+将 `pubspec.yaml` 与 `APP_VERSION` 升到同一版本，在 `CHANGELOG.md` 添加同版本双语说明，推送到 `main` 后运行以下命令。
 
 ```bash
-git tag v2.10.9
-git push origin v2.10.9
+gh workflow run release.yml --ref main --repo kevinlasnh/Voicing
 ```
 
-手动构建使用 `workflow_dispatch` 触发（GitHub Actions 页面 Run workflow，或命令行）：
-
-```bash
-gh workflow run release.yml --ref main
-```
-
-手动构建会自动发布一个新的 GitHub Release：从仓库版本文件（`pubspec.yaml` / `APP_VERSION`，不会使用分支名）推导版本号，在本次构建的 commit 上创建 tag `vX.Y.Z`，并把 APK、Linux DEB、Linux standalone 二进制与 `SHA256SUMS.txt` 上传到该 Release。workflow artifact（`android-apk`、`linux-deb`、`linux-bin`）仍保留在本次 run 页面。手动发布不构建 Windows EXE；tag 推送发布保留 Windows 资产。
+手动触发会自动给构建提交创建 `vX.Y.Z` 标签并发布 `voicing.apk`、`voicing-linux-amd64.deb`、`voicing-linux-x86_64` 和 `SHA256SUMS.txt`。Android 构建会检查成品版本号、运行配置与页面所用图标字形。仅推送标签触发的完整发布额外提供 Windows EXE。
 
 本地调试用：
 
 ```bash
 # Windows
-cd pc && pyinstaller --onefile --windowed --name=Voicing \
-  --icon=assets/icon.ico --add-data "assets;assets" voice_coding.py
+cd pc && pyinstaller --onefile --windowed --name=Voicing --icon=assets/icon.ico --add-data "assets;assets" voice_coding.py
 
 # macOS（生成 .app bundle，仅限源码自行构建，官方 CI/Release 不再产出）
-cd pc && pyinstaller --windowed --name=Voicing \
-  --icon=assets/icon.icns --add-data "assets:assets" voice_coding.py
+cd pc && pyinstaller --windowed --name=Voicing --icon=assets/icon.icns --add-data "assets:assets" voice_coding.py
 
 # Linux
-cd pc && pyinstaller --onefile --name=Voicing \
-  --add-data "assets:assets" voice_coding.py
+cd pc && pyinstaller --onefile --name=Voicing --add-data "assets:assets" voice_coding.py
 
 # Android
 cd android/voice_coding && flutter build apk --release
@@ -238,7 +243,7 @@ cd android/voice_coding && flutter build apk --release
 6. 如果电脑端是 macOS，请确认已更新并重启到 v2.9.4 或更新版本，这些版本不再因为 `en0/en1` 网卡命名误判而优先发布错误地址
 
 **同一 WiFi 下有多台电脑，怎么选择把文字发给哪一台？**
-每台电脑扫码配对一次即可：每次扫码都会追加到已配对列表，之前的设备不会被替换，刚扫码的这台 PC 会自动成为当前发送目标，全部已配对电脑各自保持连接。打开「更多功能操作 → 设备选择」（菜单最后一项、在"扫码连接"下方），向左展开由独立气泡单元格组成的二级菜单，列出所有已配对设备与实时状态，当前目标保持高亮（与点击菜单单元格同一种效果），名称过长时缓慢来回滚动。选中后文本、shadow 增量与 Auto Enter 只发往该设备；顶部状态栏只显示连接状态。
+分别扫描每台电脑的二维码，在「更多功能操作 → 设备选择」里点选。首次添加默认显示电脑原名。比如长按 `Desktop`，改成「公司电脑」并保存。备注只在本机生效，电脑主机名、设备身份、当前连接和发送目标保持不变。
 
 **本地 Flutter 打 APK 失败，提示 Java / Gradle 不兼容？**
 本机如果默认使用 Java 25，`flutter build apk --release` 会失败。请安装 JDK 17/21，并在 `android/voice_coding/android/local.properties` 中设置 `org.gradle.java.home=...`；正式 release 走 GitHub Actions 的 Java 17 环境。
@@ -250,7 +255,7 @@ cd android/voice_coding && flutter build apk --release
 这是预期行为。Voicing 现在统一发送普通 Ctrl+V，而终端默认不把 Ctrl+V 当粘贴。终端内的粘贴请使用终端自身快捷键（例如 GNOME Terminal / Ghostty 的 Ctrl+Shift+V）。
 
 **Linux 开机自启正常吗？**
-Ubuntu GNOME 下正常。Voicing 会写入 `~/.config/autostart/voicing.desktop`，由 GNOME 在登录后启动。GNOME Wayland 下程序可以自启，但 RemoteDesktop 键盘授权仍由 GNOME 控制；登录或启动后如果弹出授权提示，需要手动允许。
+在 GNOME X11 下使用 `$XDG_CONFIG_HOME/autostart/voicing.desktop`，默认路径是 `~/.config/autostart/voicing.desktop`。登录时会给托盘扩展最多 8 秒的启动时间，请确认桌面已启用托盘支持。
 
 **日志在哪？**
 打开托盘图标菜单 → "打开日志"

@@ -14,6 +14,7 @@ import logging
 import time
 
 from PyQt5.QtCore import (
+    QEvent,
     QEasingCurve,
     QParallelAnimationGroup,
     QPointF,
@@ -28,13 +29,14 @@ from PyQt5.QtWidgets import (
     QApplication,
     QHBoxLayout,
     QLabel,
+    QPushButton,
     QVBoxLayout,
     QWidget,
 )
 from PIL import Image
 
 from device_identity import get_or_create_device_identity
-from network_interfaces import get_primary_server_ip, get_qr_advertised_server_ips
+from network_interfaces import get_qr_advertised_server_ips
 from platform_utils import get_native_font_family
 from voicing_protocol import build_qr_payload
 from voicing_state import state
@@ -214,9 +216,9 @@ class QRCodeDialog(QWidget):
         self.container.setObjectName("qrContainer")
         self.container.setStyleSheet("""
             QWidget#qrContainer {
-                background-color: rgba(32, 32, 32, 245);
-                border: 1px solid rgba(255, 255, 255, 0.08);
-                border-radius: 8px;
+                background-color: rgba(26, 32, 43, 249);
+                border: 1px solid rgba(198, 223, 255, 54);
+                border-radius: 12px;
             }
         """)
         cl = QVBoxLayout(self.container)
@@ -245,27 +247,23 @@ class QRCodeDialog(QWidget):
         header_layout.addWidget(title, 0, Qt.AlignVCenter)
         header_layout.addStretch(1)
 
-        self.close_btn = QLabel("✕")
-        close_font = QFont(get_native_font_family())
-        close_font.setPixelSize(15)
-        close_font.setWeight(QFont.Black)
-        self.close_btn.setFont(close_font)
+        # 使用真实按钮处理点击、键盘焦点和辅助功能。旧 QLabel 在右键按下
+        # 时也会立即关闭窗口，拖出按钮取消点击也无效。
+        self.close_btn = QPushButton("×")
+        self.close_btn.setAccessibleName("关闭二维码")
+        self.close_btn.setToolTip("关闭 (Esc)")
         self.close_btn.setFixedSize(24, 24)
-        self.close_btn.setAlignment(Qt.AlignCenter)
         self.close_btn.setStyleSheet("""
-            QLabel {
-                color: #A0A0A0;
-                background: transparent;
-                border-radius: 12px;
+            QPushButton {
+                color: #D6E1F2; background: transparent;
+                font-size: 19px; border-radius: 12px; border: none;
             }
-            QLabel:hover {
-                color: #FFFFFF;
-                background-color: rgba(255, 255, 255, 25);
+            QPushButton:hover, QPushButton:focus {
+                color: #FFFFFF; background-color: rgba(255, 255, 255, 30);
             }
         """)
         self.close_btn.setCursor(Qt.PointingHandCursor)
-        # 用事件过滤器处理点击（QLabel 没有 clicked 信号）
-        self.close_btn.mousePressEvent = lambda e: self.close_with_animation()
+        self.close_btn.clicked.connect(self.close_with_animation)
         header_layout.addWidget(self.close_btn, 0, Qt.AlignVCenter)
 
         cl.addWidget(header)
@@ -273,9 +271,12 @@ class QRCodeDialog(QWidget):
         # QR 图像
         self.qr_label = QLabel()
         self.qr_label.setAlignment(Qt.AlignCenter)
+        self.qr_label.setTextFormat(Qt.PlainText)
+        self.qr_label.setWordWrap(True)
+        self.qr_label.setAccessibleName("Voicing 配对二维码")
         self.qr_label.setFixedSize(self.QR_SIZE + 16, self.QR_SIZE + 16)
         self.qr_label.setStyleSheet(
-            "background-color: #FFFFFF;"
+            "background-color: #FFFFFF; color: #1B2A41; font-size: 14px;"
             "border-radius: 6px;"
             "padding: 8px;"
         )
@@ -289,7 +290,7 @@ class QRCodeDialog(QWidget):
         self.setFixedSize(self.DIALOG_WIDTH, self.DIALOG_HEIGHT)
 
     def _generate_qr_pixmap(self, payload: str) -> QPixmap:
-        """生成 QR pixmap（黑底白点，反相成符合暗色 UI）。
+        """生成黑白 QR 图，保留外侧白色静区供扫描器识别。
 
         qrcode 延迟 import：启动阶段不需要二维码，import 成本（~33ms）放到首次生成时。
         PyInstaller 静态分析会扫描函数内 import，因此 onefile 仍会自动收集该依赖。
@@ -300,7 +301,7 @@ class QRCodeDialog(QWidget):
             version=None,
             error_correction=qrcode.constants.ERROR_CORRECT_M,
             box_size=8,
-            border=2,
+            border=4,
         )
         qr.add_data(payload)
         qr.make(fit=True)
@@ -315,17 +316,19 @@ class QRCodeDialog(QWidget):
 
     def _refresh_qr(self):
         """Refresh QR payload from the current interface snapshot（仅可见时）。"""
-        if not self.isVisible():
-            logging.debug("QR 弹窗不可见，跳过定时刷新")
+        if not self.isVisible() or self._scan_success_shown:
+            logging.debug("QR 弹窗不可见或已扫码，跳过定时刷新")
             return
         if self._populate_content():
             logging.info("QR payload 变化，已重建二维码")
 
     def _build_qr_payload(self):
         """构建 QR payload：优先用共享快照缓存，不触发强制枚举。"""
-        device_identity = get_or_create_device_identity()
         advertised_ips = get_qr_advertised_server_ips()
-        primary_ip = advertised_ips[0] if advertised_ips else get_primary_server_ip()
+        if not advertised_ips:
+            return None
+        device_identity = get_or_create_device_identity()
+        primary_ip = advertised_ips[0]
         payload = build_qr_payload(
             device_id=device_identity.device_id,
             ip=primary_ip,
@@ -334,15 +337,30 @@ class QRCodeDialog(QWidget):
             os_name=device_identity.os,
             ips=advertised_ips,
         )
-        return json.dumps(payload, separators=(",", ":"))
+        return json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
 
     def _populate_content(self) -> bool:
         """填充 QR，返回是否重建了 pixmap（payload 不变时复用缓存）。"""
-        payload = self._build_qr_payload()
+        try:
+            payload = self._build_qr_payload()
+        except OSError:
+            logging.exception("无法读取或保存设备身份，暂不生成配对码")
+            self._show_unavailable("无法读取设备身份\n请检查日志")
+            return False
+        if not payload:
+            # 无监听时立即撤下旧码；网络恢复后即使 payload 与缓存相同也要重新贴图。
+            self._show_unavailable("正在等待可用网络\n连接后将自动显示二维码")
+            return False
         rebuilt = False
         if payload != self._cached_qr_payload or self._cached_qr_pixmap is None:
             started = time.perf_counter()
-            self._cached_qr_pixmap = self._generate_qr_pixmap(payload)
+            try:
+                pixmap = self._generate_qr_pixmap(payload)
+            except Exception:
+                logging.exception("配对码生成失败")
+                self._show_unavailable("暂时无法生成二维码\n请检查日志")
+                return False
+            self._cached_qr_pixmap = pixmap
             self._cached_qr_payload = payload
             self._applied_qr_payload = None
             rebuilt = True
@@ -355,6 +373,10 @@ class QRCodeDialog(QWidget):
             self.qr_label.setPixmap(self._cached_qr_pixmap)
             self._applied_qr_payload = payload
         return rebuilt
+
+    def _show_unavailable(self, reason: str):
+        self._applied_qr_payload = None
+        self.qr_label.setText(reason)
 
     def show_from(self, anchor_global_pos):
         """在屏幕中心显示 QR 弹窗，不做跨窗口飞入动画。"""
@@ -415,9 +437,10 @@ class QRCodeDialog(QWidget):
         if not self.isVisible():
             logging.info("QR 成功态跳过：QR 弹窗当前不可见")
             return
-        if self._scan_success_shown:
-            logging.info("QR 成功态跳过：已播放")
+        if self._scan_success_shown or self._applied_qr_payload is None:
+            logging.info("QR 成功态跳过：已播放或无可配对二维码")
             return
+        self._refresh_timer.stop()
         self._scan_success_shown = True
         self._closing_after_success = False
         self._success_generation += 1
@@ -461,11 +484,22 @@ class QRCodeDialog(QWidget):
         else:
             super().keyPressEvent(event)
 
-    def focusOutEvent(self, event):
-        """点击外部自动关闭"""
-        # 延迟一帧检查，避免动画刚弹出就被自己 raise 触发关闭
-        QTimer.singleShot(50, self._maybe_close_on_focus_loss)
-        super().focusOutEvent(event)
+    def hideEvent(self, event):
+        # Alt+F4 和窗口管理器隐藏也必须停止刷新，旧扫码成功回调不能关闭重开的弹窗。
+        self._refresh_timer.stop()
+        self._success_generation += 1
+        super().hideEvent(event)
+
+    def changeEvent(self, event):
+        # 子控件间切换焦点不应关闭弹窗；只有整个窗口失活才检查外部点击。
+        super().changeEvent(event)
+        if event.type() == QEvent.ActivationChange and not self.isActiveWindow():
+            generation = self._success_generation
+            QTimer.singleShot(50, lambda: self._check_window_deactivation(generation))
+
+    def _check_window_deactivation(self, generation):
+        if generation == self._success_generation:
+            self._maybe_close_on_focus_loss()
 
     def _maybe_close_on_focus_loss(self):
         if self._ignore_focus_loss:
@@ -475,7 +509,3 @@ class QRCodeDialog(QWidget):
             return
         if not self.isActiveWindow() and self.isVisible():
             self.close_with_animation()
-
-    def mousePressEvent(self, event):
-        """点弹窗内空白处不关闭，但点关闭按钮等已在子控件处理"""
-        super().mousePressEvent(event)

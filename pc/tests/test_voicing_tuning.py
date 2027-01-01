@@ -23,8 +23,22 @@ class TuningOverrideTests(unittest.TestCase):
         self.assertEqual(values["WS_CLOSE_TIMEOUT_SEC"], 5.0)
         self.assertEqual(values["WS_MAX_SIZE_BYTES"], 1024 * 1024)
         self.assertEqual(values["QR_REFRESH_INTERVAL_MS"], 5000)
-        self.assertEqual(values["TRAY_ICON_UPDATE_INTERVAL_MS"], 200)
+        self.assertEqual(values["TRAY_ICON_UPDATE_INTERVAL_MS"], 850)
+        self.assertLess(values["TRAY_CONNECTION_STABLE_MS"], values["TRAY_ICON_UPDATE_INTERVAL_MS"])
+        self.assertGreater(values["TRAY_DIM_OPACITY"], 0.5)
+        self.assertLess(values["TRAY_DIM_OPACITY"], 1.0)
         self.assertIs(values["LOG_INTERFACE_ENUMERATIONS"], True)
+
+    def test_reject_non_finite_or_empty_timers_and_invisible_frames(self):
+        with self.assertLogs(voicing_tuning.LOGGER, level="WARNING"):
+            values, changes = voicing_tuning.load_effective_values({
+                "VOICING_SERVER_RETRY_DELAY_SEC": "nan",
+                "VOICING_WS_PING_TIMEOUT_SEC": "inf",
+                "VOICING_NETWORK_SNAPSHOT_POLL_SEC": "0",
+                "VOICING_TRAY_DIM_OPACITY": "1",
+            })
+        self.assertEqual(changes, {})
+        self.assertEqual(values, voicing_tuning.load_effective_values({})[0])
 
     def test_env_overrides_are_parsed_with_expected_types(self):
         values, overrides = voicing_tuning.load_effective_values(

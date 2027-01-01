@@ -179,7 +179,7 @@ class SyncStateBroadcastTests(unittest.TestCase):
 
 
 class NativeMenuLazyCreationTests(unittest.TestCase):
-    """2026-11-20：Linux 原生菜单改为惰性创建自定义菜单控件，回调前必须同步真实状态。"""
+    """Linux 命令直接操作真实状态，无需惰性创建另一套菜单。"""
 
     @classmethod
     def setUpClass(cls):
@@ -188,7 +188,8 @@ class NativeMenuLazyCreationTests(unittest.TestCase):
 
     def _make_tray_icon(self):
         from voice_coding import ModernTrayIcon
-        return ModernTrayIcon()
+        with patch("tray_ui.get_platform", return_value="linux"):
+            return ModernTrayIcon()
 
     def test_lazy_menu_syncs_state_before_toggle(self):
         import voice_coding
@@ -200,7 +201,8 @@ class NativeMenuLazyCreationTests(unittest.TestCase):
             voice_coding.state.sync_enabled = False
             tray_icon._menu_toggle_sync()
             self.assertTrue(voice_coding.state.sync_enabled, "暂停状态下点击应恢复同步，而不是再次暂停")
-            self.assertIsNotNone(tray_icon.menu_widget)
+            self.assertIsNone(tray_icon.menu_widget, "Linux 操作后也不应创建自定义菜单")
+            self.assertTrue(tray_icon.native_sync_action.isChecked())
         finally:
             voice_coding.state.sync_enabled = old_sync_enabled
             tray_icon.hide()

@@ -75,155 +75,115 @@ class _DartIoWebSocketSink implements VoicingWebSocketSink {
   }
 }
 
-class NativeWifiWebSocketChannel implements VoicingWebSocketChannel {
-  static const MethodChannel _methodChannel = MethodChannel('voicing/network');
-  static const EventChannel _eventChannel =
-      EventChannel('voicing/network_events');
+class NativeWifiWebSocketChannel
+    implements VoicingWebSocketChannel, VoicingWebSocketSink {
+  static const _methods = MethodChannel('voicing/network');
+  static const _events = EventChannel('voicing/network_events');
+  static int _nextId = 1;
+  static final _channels = <int, NativeWifiWebSocketChannel>{};
+  static StreamSubscription<dynamic>? _subscription;
 
-  static int _nextConnectionId = 1;
-  static final Map<int, StreamController<dynamic>> _controllers =
-      <int, StreamController<dynamic>>{};
-  static final Map<int, List<Map<dynamic, dynamic>>> _pendingEvents =
-      <int, List<Map<dynamic, dynamic>>>{};
-  static StreamSubscription<dynamic>? _eventSubscription;
-
-  NativeWifiWebSocketChannel._(
-    Future<int> idFuture,
-    this._streamController,
-  ) : sink = _NativeWifiWebSocketSink(idFuture);
+  NativeWifiWebSocketChannel._(this._id);
 
   factory NativeWifiWebSocketChannel.connect(
     Uri uri, {
     Duration? connectTimeout,
   }) {
-    _ensureEventSubscription();
-    final streamController = StreamController<dynamic>();
-    final requestedId = _nextConnectionId++;
-    _controllers[requestedId] = streamController;
-    final idFuture = _methodChannel.invokeMethod<int>(
-      'connectWifiWebSocket',
-      <String, Object?>{
-        'id': requestedId,
-        'url': uri.toString(),
-        'timeoutMs': connectTimeout?.inMilliseconds ?? 8000,
-      },
-    ).then((nativeId) {
-      if (nativeId == null) {
-        throw StateError('native websocket connection id is null');
-      }
-      if (nativeId != requestedId &&
-          identical(_controllers[requestedId], streamController)) {
-        _controllers.remove(requestedId);
-        _controllers[nativeId] = streamController;
-      }
-      _replayPendingEvents(nativeId);
-      return nativeId;
-    }).catchError((Object error, StackTrace stackTrace) {
-      if (identical(_controllers[requestedId], streamController)) {
-        _controllers.remove(requestedId);
-        streamController.addError(error, stackTrace);
-        unawaited(streamController.close());
-      }
-      throw error;
-    });
-
-    return NativeWifiWebSocketChannel._(idFuture, streamController);
-  }
-
-  final StreamController<dynamic> _streamController;
-
-  @override
-  Stream<dynamic> get stream => _streamController.stream;
-
-  @override
-  final VoicingWebSocketSink sink;
-
-  static void _ensureEventSubscription() {
-    _eventSubscription ??= _eventChannel.receiveBroadcastStream().listen(
-      _handleNativeEvent,
-      onError: (Object error, StackTrace stackTrace) {
-        for (final controller in _controllers.values) {
-          controller.addError(error, stackTrace);
-        }
+    _subscription ??= _events.receiveBroadcastStream().listen(
+      _dispatch,
+      onError: _failAll,
+      onDone: () {
+        _subscription = null;
+        _failAll(StateError('原生连接事件通道已关闭'), StackTrace.current);
       },
     );
+    // 先登记再调用原生方法，即便 connected 早于方法返回也不会漏掉。
+    // 每一代 ID 只用一次，关闭后迟到的帧直接丢弃，不再全局缓存。
+    while (_channels.containsKey(_nextId)) {
+      _nextId++;
+    }
+    final link = NativeWifiWebSocketChannel._(_nextId++);
+    _channels[link._id] = link;
+    link._ready = link._connect(uri, connectTimeout);
+    return link;
   }
 
-  static void _handleNativeEvent(dynamic event) {
-    if (event is! Map) {
-      return;
-    }
-    final id = event['id'];
-    if (id is! int) {
-      return;
-    }
+  int _id;
+  final _stream = StreamController<dynamic>();
+  late final Future<int?> _ready;
+  Future<void>? _closing;
 
-    final controller = _controllers[id];
-    if (controller == null) {
-      _pendingEvents
-          .putIfAbsent(id, () => <Map<dynamic, dynamic>>[])
-          .add(event);
-      return;
-    }
+  @override
+  Stream<dynamic> get stream => _stream.stream;
+  @override
+  VoicingWebSocketSink get sink => this;
 
-    _dispatchNativeEvent(controller, id, event);
+  Future<int?> _connect(Uri uri, Duration? timeout) async {
+    try {
+      final assigned =
+          await _methods.invokeMethod<int>('connectWifiWebSocket', {
+        'id': _id,
+        'url': uri.toString(),
+        'timeoutMs': timeout?.inMilliseconds ?? 8000,
+      });
+      if (assigned == null ||
+          (assigned != _id && _channels.containsKey(assigned))) {
+        throw StateError('原生 WebSocket 返回了无效的连接编号');
+      }
+      // 兼容旧桥自行分配 ID。用户在等待期间关闭时只负责通知原生释放，
+      // 不把已结束的流重新插回路由表。
+      if (assigned != _id && !_stream.isClosed) {
+        _channels.remove(_id);
+        _channels[_id = assigned] = this;
+      }
+      return assigned;
+    } catch (error, stack) {
+      // 连接错误只交给订阅者一次。若尚未调用 send/close，额外抛出同一
+      // Future 的错误会成为未捕获异常，反而中断正在并发的其它候选。
+      _finish(error, stack);
+      return null;
+    }
   }
 
-  static void _replayPendingEvents(int id) {
-    final controller = _controllers[id];
-    if (controller == null) {
-      return;
-    }
-    final events = _pendingEvents.remove(id);
-    if (events == null) {
-      return;
-    }
-    for (final event in events) {
-      _dispatchNativeEvent(controller, id, event);
-    }
-  }
-
-  static void _dispatchNativeEvent(
-    StreamController<dynamic> controller,
-    int id,
-    Map<dynamic, dynamic> event,
-  ) {
-    final type = event['event'];
-    if (type == 'message') {
-      controller.add(event['data']);
-    } else if (type == 'failure') {
-      controller.addError(
-        PlatformException(
+  static void _dispatch(dynamic event) {
+    if (event is! Map) return;
+    final channel = _channels[event['id']];
+    if (channel == null) return;
+    switch (event['event']) {
+      case 'message':
+        channel._stream.add(event['data']);
+      case 'failure':
+        channel._finish(PlatformException(
           code: 'native_websocket_failure',
           message: event['message']?.toString(),
-        ),
-      );
-      _controllers.remove(id);
-      unawaited(controller.close());
-    } else if (type == 'closed') {
-      _controllers.remove(id);
-      unawaited(controller.close());
+        ));
+      case 'closed':
+        channel._finish();
     }
   }
-}
 
-class _NativeWifiWebSocketSink implements VoicingWebSocketSink {
-  const _NativeWifiWebSocketSink(this._idFuture);
+  static void _failAll(Object error, StackTrace stack) {
+    for (final link in _channels.values.toList()) {
+      link._finish(error, stack);
+      unawaited(link._release(1001, ''));
+    }
+  }
 
-  static const MethodChannel _methodChannel = MethodChannel('voicing/network');
-
-  final Future<int> _idFuture;
+  void _finish([Object? error, StackTrace? stack]) {
+    if (_stream.isClosed) return;
+    if (identical(_channels[_id], this)) _channels.remove(_id);
+    if (error != null) _stream.addError(error, stack);
+    unawaited(_stream.close());
+  }
 
   @override
   Future<void> add(Object? data) async {
-    final id = await _idFuture;
-    final sent = await _methodChannel.invokeMethod<bool>(
-      'sendWebSocketMessage',
-      <String, Object?>{
-        'id': id,
-        'message': data?.toString() ?? '',
-      },
-    );
+    final id = await _ready;
+    if (id == null || _stream.isClosed) throw StateError('连接已结束');
+    final sent = await _methods.invokeMethod<bool>('sendWebSocketMessage', {
+      'id': id,
+      'message': data?.toString() ?? '',
+    });
     if (sent != true) {
       throw PlatformException(
         code: 'native_websocket_send_failed',
@@ -233,21 +193,25 @@ class _NativeWifiWebSocketSink implements VoicingWebSocketSink {
   }
 
   @override
-  Future<void> close([int? closeCode, String? closeReason]) async {
+  Future<void> close([int? closeCode, String? closeReason]) {
+    if (_stream.isClosed) return _closing ?? Future.value();
+    _finish();
+    return _closing = _release(closeCode ?? 1000, closeReason ?? '');
+  }
+
+  Future<void> _release(int code, String reason) async {
+    final id = await _ready;
+    if (id == null) return;
     try {
-      final id = await _idFuture;
-      await _methodChannel.invokeMethod<void>(
-        'closeWebSocket',
-        <String, Object?>{
-          'id': id,
-          'code': closeCode ?? 1000,
-          'reason': closeReason ?? '',
-        },
-      );
-    } catch (_) {
-      // close() is used as best-effort cleanup when reconnecting or disposing.
-      // If the native connection failed before producing an id, there is
-      // nothing left to close and callers should not see an unhandled Future.
+      await _methods.invokeMethod<void>('closeWebSocket', {
+        'id': id,
+        'code': code,
+        'reason': reason,
+      });
+    } on PlatformException {
+      // 原生侧可能已由远端关闭，Dart 流和路由均已清理。
+    } on MissingPluginException {
+      // Activity 已销毁；原生资源随宿主释放。
     }
   }
 }

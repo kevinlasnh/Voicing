@@ -1,55 +1,22 @@
 """PC 端可调参数集中定义（超时 / 周期 / 缓存 TTL / 心跳 / 自适应阈值）。
 
-为什么不用外部 YAML / all.config：
-    PC 端最终以 PyInstaller onefile 形式发布，冻结后脚本解压到运行时临时目录，
-    ``sys._MEIPASS`` 每次启动都不同，且用户机器上没有稳定可写的外部配置路径。
-    如果在运行时读取外部 YAML，就会出现「开发环境能改、发布版改不到 / 被安全
-    软件隔离」的割裂，因此这里把默认值随代码一起打包，用 ``VOICING_*`` 环境
-    变量作为唯一覆盖通道；启动日志会逐项打印生效值，便于现场排障。
-
-约定：
-    * 键名与 ``VOICING_<KEY>`` 一一对应，单位体现在键名后缀（_SEC/_MS/_BYTES）。
-    * 默认值只住在 ``_DEFAULTS``，算法代码不写魔法数字。
-    * 环境变量解析失败时保留默认值并打 WARNING，绝不静默改动行为。
+默认配置随已有 assets 一起装入 PyInstaller，源码和发布版使用同一个只读文件。
+VOICING_* 环境变量仍是发布后覆盖通道，启动时打印来源；缺项直接指出文件与键。
 """
 from __future__ import annotations
 
 import logging
+import math
 import os
+from pathlib import Path
 from typing import Any, Mapping
+
+import yaml
 
 ENV_PREFIX = "VOICING_"
 LOGGER = logging.getLogger(__name__)
 
-# 默认值：键名 = 环境变量去掉 VOICING_ 前缀；类型由默认值本身决定。
-_DEFAULTS: dict[str, Any] = {
-    # 文本注入
-    "AUTO_ENTER_SETTLE_DELAY_SEC": 0.35,   # Enter 前等待目标应用消费 paste 的静默期
-    "TEXT_INPUT_RESTORE_DELAY_SEC": 0.1,   # 恢复原剪贴板前的等待
-    # 网络接口快照：TTL 内所有调用方（Qt 定时器 + server 监听循环 + QR）共享一次枚举
-    "NETWORK_SNAPSHOT_TTL_SEC": 1.5,
-    "NETWORK_SNAPSHOT_POLL_SEC": 0.5,      # server 监听循环单次轮询间隔
-    "REBIND_CONFIRMATIONS": 2,             # 同一新地址快照需连续确认的「新枚举次数」才重绑
-    "TAILSCALE_PROBE_TTL_SEC": 5.0,        # tailscale CLI 结果缓存（子进程 ~8ms，单独缩短频率）
-    "TAILSCALE_PROBE_TIMEOUT_SEC": 3.0,
-    "SERVER_RETRY_DELAY_SEC": 2.0,         # 无可用监听地址时的重试间隔
-    # 退出/生命周期：关闭监听最多等多久；进程退出前最多等 server 线程多久
-    "SERVER_SHUTDOWN_TIMEOUT_SEC": 2.0,
-    "APP_EXIT_JOIN_TIMEOUT_SEC": 3.0,
-    # WebSocket：协议层心跳只用于尽快发现死连接，App 层 ping/pong 契约不变
-    "WS_PING_INTERVAL_SEC": 20.0,
-    "WS_PING_TIMEOUT_SEC": 10.0,
-    "WS_CLOSE_TIMEOUT_SEC": 5.0,
-    "WS_MAX_SIZE_BYTES": 1024 * 1024,
-    # QR 弹窗
-    "QR_REFRESH_INTERVAL_MS": 5000,        # 弹窗可见时的 payload 刷新周期
-    "QR_PREWARM_DELAY_MS": 250,            # 托盘就绪后再预热 QR（不阻塞启动）
-    # 托盘
-    "TRAY_ICON_UPDATE_INTERVAL_MS": 200,   # 闪烁定时器周期
-    "TRAY_ICON_CACHE_PX": 256,             # 预生成图标尺寸
-    # 日志
-    "LOG_INTERFACE_ENUMERATIONS": True,    # 每次真实枚举打 DEBUG 耗时日志
-}
+CONFIG_PATH = Path(__file__).resolve().parent / "assets" / "config.yaml"
 
 _BOOL_TRUE = {"1", "true", "yes", "on"}
 _BOOL_FALSE = {"0", "false", "no", "off"}
@@ -71,8 +38,12 @@ def _coerce(name: str, raw: str, default: Any) -> Any:
         return value
     if isinstance(default, float):
         value = float(raw)
-        if value < 0:
-            raise ValueError("不能为负数")
+        if not math.isfinite(value) or value < 0:
+            raise ValueError("必须是非负有限数")
+        if value == 0 and name not in {"AUTO_ENTER_SETTLE_DELAY_SEC", "TEXT_INPUT_RESTORE_DELAY_SEC", "NETWORK_SNAPSHOT_TTL_SEC", "TAILSCALE_PROBE_TTL_SEC"}:
+            raise ValueError("周期或超时必须大于零")
+        if name == "TRAY_DIM_OPACITY" and value >= 1:
+            raise ValueError("暗帧透明度必须介于 0 与 1 之间")
         return value
     return raw
 
@@ -105,30 +76,6 @@ def load_effective_values(
             continue
         overrides[name] = raw
     return values, overrides
-
-
-_VALUES, _OVERRIDES = load_effective_values()
-
-# 模块级生效常量：其它模块直接 ``import voicing_tuning as tuning`` 后按名取值。
-AUTO_ENTER_SETTLE_DELAY_SEC = _VALUES["AUTO_ENTER_SETTLE_DELAY_SEC"]
-TEXT_INPUT_RESTORE_DELAY_SEC = _VALUES["TEXT_INPUT_RESTORE_DELAY_SEC"]
-NETWORK_SNAPSHOT_TTL_SEC = _VALUES["NETWORK_SNAPSHOT_TTL_SEC"]
-NETWORK_SNAPSHOT_POLL_SEC = _VALUES["NETWORK_SNAPSHOT_POLL_SEC"]
-REBIND_CONFIRMATIONS = _VALUES["REBIND_CONFIRMATIONS"]
-TAILSCALE_PROBE_TTL_SEC = _VALUES["TAILSCALE_PROBE_TTL_SEC"]
-TAILSCALE_PROBE_TIMEOUT_SEC = _VALUES["TAILSCALE_PROBE_TIMEOUT_SEC"]
-SERVER_RETRY_DELAY_SEC = _VALUES["SERVER_RETRY_DELAY_SEC"]
-SERVER_SHUTDOWN_TIMEOUT_SEC = _VALUES["SERVER_SHUTDOWN_TIMEOUT_SEC"]
-APP_EXIT_JOIN_TIMEOUT_SEC = _VALUES["APP_EXIT_JOIN_TIMEOUT_SEC"]
-WS_PING_INTERVAL_SEC = _VALUES["WS_PING_INTERVAL_SEC"]
-WS_PING_TIMEOUT_SEC = _VALUES["WS_PING_TIMEOUT_SEC"]
-WS_CLOSE_TIMEOUT_SEC = _VALUES["WS_CLOSE_TIMEOUT_SEC"]
-WS_MAX_SIZE_BYTES = _VALUES["WS_MAX_SIZE_BYTES"]
-QR_REFRESH_INTERVAL_MS = _VALUES["QR_REFRESH_INTERVAL_MS"]
-QR_PREWARM_DELAY_MS = _VALUES["QR_PREWARM_DELAY_MS"]
-TRAY_ICON_UPDATE_INTERVAL_MS = _VALUES["TRAY_ICON_UPDATE_INTERVAL_MS"]
-TRAY_ICON_CACHE_PX = _VALUES["TRAY_ICON_CACHE_PX"]
-LOG_INTERFACE_ENUMERATIONS = _VALUES["LOG_INTERFACE_ENUMERATIONS"]
 
 
 def _groups() -> list[tuple[str, tuple[str, ...]]]:
@@ -168,10 +115,61 @@ def _groups() -> list[tuple[str, tuple[str, ...]]]:
                 "QR_PREWARM_DELAY_MS",
                 "TRAY_ICON_UPDATE_INTERVAL_MS",
                 "TRAY_ICON_CACHE_PX",
+                "TRAY_STARTUP_GRACE_MS",
+                "TRAY_STARTUP_POLL_MS",
+                "TRAY_CONNECTION_STABLE_MS",
+                "TRAY_DIM_OPACITY",
             ),
         ),
         ("日志", ("LOG_INTERFACE_ENUMERATIONS",)),
     ]
+
+
+def _load_defaults(path: Path) -> dict[str, Any]:
+    """按键的单位确定类型。即使配置写成 2 而非 2.0，秒数覆盖也允许小数。"""
+    with path.open(encoding="utf-8") as handle:
+        raw = yaml.safe_load(handle)
+    defaults = {}
+    for _, keys in _groups():
+        for key in keys:
+            if not isinstance(raw, dict) or key not in raw:
+                raise ValueError(f"{path} 缺少必需参数 {key}")
+            expected = (False if key == "LOG_INTERFACE_ENUMERATIONS" else
+                        0.0 if key.endswith(("_SEC", "_OPACITY")) else 0)
+            try:
+                defaults[key] = _coerce(key, str(raw[key]), expected)
+            except ValueError as exc:
+                raise ValueError(f"{path} 参数 {key} 无效：{exc}") from exc
+    return defaults
+
+
+_DEFAULTS = _load_defaults(CONFIG_PATH)
+_VALUES, _OVERRIDES = load_effective_values()
+
+# 模块级生效常量：其它模块直接 ``import voicing_tuning as tuning`` 后按名取值。
+AUTO_ENTER_SETTLE_DELAY_SEC = _VALUES["AUTO_ENTER_SETTLE_DELAY_SEC"]
+TEXT_INPUT_RESTORE_DELAY_SEC = _VALUES["TEXT_INPUT_RESTORE_DELAY_SEC"]
+NETWORK_SNAPSHOT_TTL_SEC = _VALUES["NETWORK_SNAPSHOT_TTL_SEC"]
+NETWORK_SNAPSHOT_POLL_SEC = _VALUES["NETWORK_SNAPSHOT_POLL_SEC"]
+REBIND_CONFIRMATIONS = _VALUES["REBIND_CONFIRMATIONS"]
+TAILSCALE_PROBE_TTL_SEC = _VALUES["TAILSCALE_PROBE_TTL_SEC"]
+TAILSCALE_PROBE_TIMEOUT_SEC = _VALUES["TAILSCALE_PROBE_TIMEOUT_SEC"]
+SERVER_RETRY_DELAY_SEC = _VALUES["SERVER_RETRY_DELAY_SEC"]
+SERVER_SHUTDOWN_TIMEOUT_SEC = _VALUES["SERVER_SHUTDOWN_TIMEOUT_SEC"]
+APP_EXIT_JOIN_TIMEOUT_SEC = _VALUES["APP_EXIT_JOIN_TIMEOUT_SEC"]
+WS_PING_INTERVAL_SEC = _VALUES["WS_PING_INTERVAL_SEC"]
+WS_PING_TIMEOUT_SEC = _VALUES["WS_PING_TIMEOUT_SEC"]
+WS_CLOSE_TIMEOUT_SEC = _VALUES["WS_CLOSE_TIMEOUT_SEC"]
+WS_MAX_SIZE_BYTES = _VALUES["WS_MAX_SIZE_BYTES"]
+QR_REFRESH_INTERVAL_MS = _VALUES["QR_REFRESH_INTERVAL_MS"]
+QR_PREWARM_DELAY_MS = _VALUES["QR_PREWARM_DELAY_MS"]
+TRAY_STARTUP_GRACE_MS = _VALUES["TRAY_STARTUP_GRACE_MS"]
+TRAY_STARTUP_POLL_MS = _VALUES["TRAY_STARTUP_POLL_MS"]
+TRAY_ICON_UPDATE_INTERVAL_MS = _VALUES["TRAY_ICON_UPDATE_INTERVAL_MS"]
+TRAY_ICON_CACHE_PX = _VALUES["TRAY_ICON_CACHE_PX"]
+TRAY_CONNECTION_STABLE_MS = _VALUES["TRAY_CONNECTION_STABLE_MS"]
+TRAY_DIM_OPACITY = _VALUES["TRAY_DIM_OPACITY"]
+LOG_INTERFACE_ENUMERATIONS = _VALUES["LOG_INTERFACE_ENUMERATIONS"]
 
 
 def format_effective_tuning() -> list[str]:

@@ -770,3 +770,13 @@
 **待办**：commit/push → 触发 release → 核验 run/资产 → 回填结果。
 
 **发布结果（2026-12-16 19:50）**：提交 `321fe26`（代码/文档/PWF 合并提交）直连 push `7410baf..321fe26`；Action run `49788824135` 全绿（Prepare / Build Android APK / Build Linux / Publish success；Windows skipped），CI `107 tests passed`、flutter analyze 0 issue；自动创建 tag `v2.10.9` 指向 `321fe26`；Release 发布 4 资产：`voicing.apk` 32,420,560B（`8c0d685a…`）、`voicing-linux-amd64.deb` 75,806,110B（`f6f49b62…`）、`voicing-linux-x86_64` 76,817,944B（`1207dc8b…`）、`SHA256SUMS.txt` 255B（`5901868f…`）；Release 正文含 2.10.9 英文块。按规则未下载 APK、未安装 DEB；本机 PC 仍为 2.10.7 且进程存活，电脑端无需重装。
+
+### 阶段 52：Voicing 双端交互修复、后端分层与发布（2027-01-01 10:51:24 +0800）
+
+**状态：** in_progress
+
+- [x] 核验配对身份、消息投递与重连；分离握手、设备会话、文本确认和桌面输入执行。
+- [x] 修复 Linux 原生菜单、图标状态与扫码弹窗，核对监听和退出现象。
+- [x] Android 支持长按任意设备编辑本机名称与恢复原名，保留字体和长名往返滚动，保持双列气泡和原操作位置，清除暖黄并加轻量立体层次，检查键盘、旋转、扫码与返回。
+- [ ] 两端回归、预览检查、双语文档、目录审计、记录进度、提交推送。
+- [ ] GitHub Actions 发布，核对标签和资产，安装并验证本机 DEB，不下载或安装 APK。

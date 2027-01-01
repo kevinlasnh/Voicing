@@ -937,10 +937,8 @@ def get_advertised_server_ips_for_snapshot(snapshot: InterfaceSnapshot) -> list[
     for ip, _broadcast in snapshot.interfaces:
         if ip not in ips:
             ips.append(ip)
-    if not ips:
-        fallback_ip = get_hotspot_ip()
-        if fallback_ip:
-            ips.append(fallback_ip)
+    # 空快照代表当前没有合规监听地址。默认热点 IP 只在兼容查询中使用，
+    # 不能在过滤后重新引入虚拟网卡或尚未分配的地址。
     return ips
 
 
@@ -958,14 +956,9 @@ def get_qr_advertised_server_ips(
     discover=None,
     tailscale_ipv4=None,
 ) -> list[str]:
-    bound_ips = get_bound_server_ips()
-    if bound_ips:
-        return bound_ips
-    return get_advertised_server_ips(
-        refresh=refresh,
-        discover=discover,
-        tailscale_ipv4=tailscale_ipv4,
-    )
+    # 此函数由 Qt 调用，只读取最近一次实际绑定结果。监听不可用时让 UI
+    # 显示等待状态，不能在主线程做可能阻塞的 CLI 探测或展示不可用的地址。
+    return get_bound_server_ips()
 
 
 def is_snapshot_initialized() -> bool:
@@ -980,7 +973,7 @@ def reset_interface_snapshot_cache() -> None:
 def log_detected_network_interfaces(interfaces: list[NetworkInterfaceCandidate]) -> None:
     if not interfaces:
         logging.warning("未检测到可用于 QR 连接的私有 IPv4 接口。")
-        logging.info(f"回退 QR IP: {get_hotspot_ip()}")
+        logging.info("等待网卡恢复，二维码仅展示成功监听的 IP")
         return
 
     logging.info(f"检测到 {len(interfaces)} 个 QR 连接候选网络接口:")
