@@ -12,11 +12,69 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from PyQt5.QtWidgets import QApplication, QSystemTrayIcon
 
 import platform_autostart
+import platform_instance
 import platform_utils
 import tray_ui
 import voicing_tuning as tuning
 import voice_coding
 from voicing_state import AppState
+
+
+class DesktopApplicationTests(unittest.TestCase):
+    """模拟首次创建 Qt 的三条路径；打包版真实窗口另由 smoke_linux_qr 验证。"""
+
+    def test_x11_passes_an_explicit_name_without_mutating_business_arguments(self):
+        argv = ["/opt/voicing/voicing", "--dev"]
+        with (
+            patch("platform_instance.get_platform", return_value="linux"),
+            patch("platform_instance.is_wayland_session", return_value=False),
+            patch("platform_instance.QApplication") as qt,
+            patch("platform_instance.configure_frozen_xcb") as configure,
+        ):
+            qt.instance.return_value = None
+            app = platform_instance.get_or_create_application(argv)
+            configure.assert_called_once_with()
+            qt.assert_called_once_with([argv[0], "-name", "voicing", "--dev"])
+            self.assertEqual(argv, ["/opt/voicing/voicing", "--dev"])
+            app.setApplicationName.assert_called_once_with("Voicing")
+            app.setDesktopFileName.assert_called_once_with("voicing")
+            qt.instance.return_value = app
+            self.assertIs(platform_instance.get_or_create_application(), app)
+            qt.assert_called_once()
+
+    def test_user_name_and_non_x11_arguments_are_respected(self):
+        for platform, wayland, argv in [
+            ("linux", False, ["app", "-name", "custom"]),
+            ("linux", True, ["app"]),
+            ("windows", False, ["app", "--dev"]),
+            ("darwin", False, ["app"]),
+        ]:
+            with (
+                self.subTest(platform=platform, wayland=wayland),
+                patch("platform_instance.get_platform", return_value=platform),
+                patch("platform_instance.is_wayland_session", return_value=wayland),
+                patch("platform_instance.QApplication") as qt,
+                patch("platform_instance.configure_frozen_xcb") as configure,
+            ):
+                qt.instance.return_value = None
+                platform_instance.get_or_create_application(argv)
+                qt.assert_called_once_with(argv)
+                self.assertEqual(configure.called, platform == "linux" and not wayland)
+
+    def test_xcb_default_is_local_to_the_packaged_tray(self):
+        key = "QT_XCB_GL_INTEGRATION"
+        with (
+            patch.dict(os.environ),
+            patch.object(platform_utils, "_configured_raster_xcb", False),
+            patch.object(sys, "frozen", True, create=True),
+        ):
+            os.environ.pop(key, None)
+            platform_utils.configure_frozen_xcb()
+            self.assertEqual(os.environ[key], "none")
+            self.assertNotIn(key, platform_utils.system_subprocess_env())
+            os.environ[key] = "xcb_egl"
+            platform_utils.configure_frozen_xcb()
+            self.assertEqual(platform_utils.system_subprocess_env()[key], "xcb_egl")
 
 
 class TrayTransitionTests(unittest.TestCase):

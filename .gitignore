@@ -110,3 +110,6 @@ AGENTS.md
 # Local agent memory / investigation artifacts
 .workflows/
 .tmp/
+
+# 用户上传的原图可能含设备名和状态栏。仅跟踪 docs/images/ 中脱敏后的公开素材。
+/.codex-attachments/

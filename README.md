@@ -1,272 +1,116 @@
-<div align="center">
+<h1 align="center"><img src="android/voice_coding/android/app/src/main/res/mipmap-xxxhdpi/ic_launcher.png" width="40" alt="" align="absmiddle"> Voicing</h1>
 
-<img src="android/voice_coding/assets/icons/icon_1024.png" width="120" alt="Voicing" style="border-radius: 50%;">
+<p align="center">
+  <strong>Dictate on Android. Stop to paste at your desktop cursor.</strong><br>
+  Start voice typing on your phone’s keyboard, speak and stop. No copying, app switching or extra tap on Send.
+</p>
 
-# Voicing
+<p align="center">
+  <b>English</b> · <a href="README.zh-CN.md">简体中文</a><br>
+  <a href="#downloads">Download</a> · <a href="#first-run">First run</a> · <a href="#how-a-sentence-travels">Workflow</a> · <a href="docs/development.md">Develop</a>
+</p>
 
-**Pipe your phone's voice-to-text straight into your desktop AI agent**
+<picture>
+  <source media="(max-width: 640px)" srcset="docs/images/workflow-mobile.svg">
+  <img width="100%" src="docs/images/workflow.svg" alt="Tap the keyboard microphone. An underline marks provisional words. Stop dictating. The keyboard confirms the text and Voicing pastes it on Desktop. After you review it and press Enter, the coding assistant suggests a change.">
+</picture>
 
-[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![GitHub release](https://img.shields.io/github/v/release/kevinlasnh/Voicing)](https://github.com/kevinlasnh/Voicing/releases/latest)
-[![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux%20%7C%20Android-blueviolet)](#)
-[![Version](https://img.shields.io/badge/version-2.11.0-green)](#)
+**Watch the underline.** While you speak, the keyboard can still revise the words. It usually underlines that provisional text. When you stop dictating and the keyboard confirms the words, the underline disappears. That’s the signal Voicing uses to send the text to your computer.
 
-**English** | [简体中文](README.zh-CN.md)
+Try saying “Change ‘Send’ to ‘Submit’” with the cursor in your coding assistant. Review the pasted prompt, then press Enter to ask the assistant for a change. Put the cursor in a document and the same words become a note.
 
-Tired of typing while talking to AI? Voicing lets your mouth replace your hands.
+[Anonymized phone screenshot](docs/images/phone.png) · [Portrait demo](docs/images/workflow-mobile.svg) · Example text and status labels are overlaid for the demo.
 
-</div>
+## Downloads
 
----
+Install the phone app and one desktop app. [2.11.1 release notes](https://github.com/kevinlasnh/Voicing/releases/tag/v2.11.1) · [Latest checksums](https://github.com/kevinlasnh/Voicing/releases/latest/download/SHA256SUMS.txt)
 
-> **Note**: macOS and Linux desktop builds are still in beta. Stability is not yet guaranteed. Official CI/Release artifacts cover Windows, Linux and Android only; the macOS app must be built from source (see Build & release).
+| Device | Download | Requirements |
+| --- | --- | --- |
+| Android | [APK](https://github.com/kevinlasnh/Voicing/releases/latest/download/voicing.apk) | Android 5.0+ and a keyboard with voice typing |
+| Linux beta | [DEB](https://github.com/kevinlasnh/Voicing/releases/latest/download/voicing-linux-amd64.deb) · [Standalone](https://github.com/kevinlasnh/Voicing/releases/latest/download/voicing-linux-x86_64) | Ubuntu 22.04+, x86-64, GNOME on **X11**. The standalone file needs execute permission and `xclip`. |
+| Windows | [Build from source](docs/development.md#desktop) · [Earlier EXE release](https://github.com/kevinlasnh/Voicing/releases/tag/v2.9.14) | Windows 10/11 x64. Only tag builds include `voicing-windows-x64.exe`. |
+| macOS beta | [Run from source](docs/development.md#desktop) | Grant Accessibility permission. No official installer. |
 
-## What it does
+> [!IMPORTANT]
+> **Use a trusted network.** Your phone connects directly to the desktop on TCP port 9527. The QR code helps your phone identify the computer. The desktop does not authenticate clients, and WebSocket traffic is unencrypted. Keep this port off the public internet. Voicing sends text. Your keyboard determines how speech is recognized and whether audio goes online.
 
-Voicing turns your phone's voice keyboard into your computer's "mouth" — speak on your phone, and the text lands directly at the cursor on your computer.
+## First run
 
-- **QR pairing** — scan the desktop's QR code once and the device is remembered; every new PC is added to the paired-device list instead of replacing the previous one
-- **Multiple PCs at once** — pair several desktops on the same WiFi and keep them connected simultaneously; each paired PC has its own WebSocket, heartbeat, reconnect backoff and candidate race
-- **Device selection** — Tap a PC under More → Device selection to route input. The active PC has a green check. Long-press any row to edit its name on this phone.
-- **Cross-network instant re-pairing** — the phone remembers which network each saved address worked on (schema v2 address book), ranks the best match for the current network, and races the top candidates in parallel (Happy Eyeballs). Once a PC has been paired once in each of several networks, coming back to any of them reconnects in about 1–2 s without re-scanning
-- **No broadcast required** — after launch, the phone tries the saved IP pool directly; no UDP discovery
-- **PC runtime network refresh** — when the desktop switches to a new LAN, the QR code and WebSocket listener refresh on the fly with no app restart
-- **Live QR code** — Only addresses with a working listener are included. If the network drops, the tray shows a waiting message until an address becomes available.
-- **Physical NIC priority with a Tailscale fallback** — both ends prefer real WiFi/LAN, and the desktop additionally advertises its Tailscale address in the QR payload. The phone reaches that address through the VPN tunnel, so connecting keeps working even when Android blocks sockets from bypassing the VPN
-- **Auto-send on speech end** — finished sentences are sent automatically; no manual confirm
-- **Auto Enter** — Off by default. With both ends on 2.11.0, the desktop sends Enter once after the phone receives confirmation for all speech segments and speech has paused.
-- **Manual Enter still works** — press Enter to submit, useful when you want to edit first
-- **Undo** — accidentally sent something? One tap to take it back
-- **Auto reconnect** — wakes from screen-off and prefers showing "connected" while reconnecting
-- **Linux desktop (beta)** — Ubuntu 22.04 or later with GNOME on X11. The tray uses the desktop’s native menu.
-- **Cross-platform** — a Windows / macOS / Linux desktop codebase plus an Android phone client; official builds cover Windows, Linux and Android, while the macOS app is built from source
-- **Installation** — The Linux DEB declares its desktop dependencies. See each release for download sizes and checksums.
+The app’s controls are in Chinese. The labels below match the ones on screen.
 
-## Quick start
+1. **Open the desktop tray.** Connect both devices to the same trusted LAN or hotspot. Launch Voicing, open its tray menu, check Sync input (同步输入) and select Show QR code (显示 QR 码).
+2. **Scan from Android.** Open More (更多功能操作) → Scan to connect (扫码连接) and allow camera access. Look for Connected (已连接) at the top and the target computer’s name below the text field.
+3. **Try a blank document.** On the computer, click inside the document. On the phone, tap the text field, tap the **keyboard microphone** (语音), say “Meet tomorrow at three” and stop voice typing. The sentence should appear at the desktop cursor automatically.
+4. **Switch to your daily app.** Focus a chat box or editor before speaking. The phone saves the pairing and tries to reconnect next time. If you switch windows mid-sentence, later words will follow the focus.
 
-### 1. Download
+**Text transfers automatically. Auto Enter is off by default.** Leave it off to review each prompt. To send chat messages hands-free, enable Auto Enter (自动 Enter) in More. This presses Enter once on the computer. The focused app decides what that key does.
 
-Choose the asset for your platform from [Releases](https://github.com/kevinlasnh/Voicing/releases).
+## Switch or rename computers
 
-| Platform | File | Requirements |
-|------|------|------|
-| Windows | `voicing-windows-x64.exe` | Windows 10/11 x64, tag builds only |
-| Linux | `voicing-linux-amd64.deb` or `voicing-linux-x86_64` | Ubuntu 22.04+ GNOME on X11, `xclip` |
-| Android | `voicing.apk` | Android 5.0+ |
+Scanning another computer adds it to your list and selects it. Several computers can stay connected. **Only the one with the green check receives text and Auto Enter.**
 
-Each release also ships `SHA256SUMS.txt` so you can verify the SHA-256 digest before installing. A tag release publishes the four build artifacts listed above (APK, Windows EXE, Linux DEB and Linux standalone binary) plus `SHA256SUMS.txt`.
+- Tap a computer under More → Device selection (设备选择) to switch. Check the target below the text field before dictating.
+- Long-press `Desktop`, type a name such as “Office PC” and save (保存). The name applies only on this phone. Clear it and save to restore the original.
+- After changing networks, scan the same computer again to merge addresses. Your local name and other pairings stay intact.
 
-> **macOS**: no official DMG is published anymore (the macOS CI job was removed). The desktop code is still maintained — build the `.app` from source with the command in [Build & release](#build--release) and run it locally.
+[See the Android screens, status lights and name editor →](android/README.md)
 
-### 2. Connect
+## How a sentence travels
 
+The keyboard marks words it may still revise as **composing text**. Flutter exposes that range through [`TextEditingValue.composing`](https://api.flutter.dev/flutter/services/TextEditingValue/composing.html) and [underlines it by default](https://api.flutter.dev/flutter/widgets/TextEditingController/buildTextSpan.html). Voicing watches the range. When a nonempty composition ends, even if the last character stays the same, the phone sends the new text.
+
+Some keyboards finalize the whole sentence when you stop. Others confirm shorter pieces as you speak. If the keyboard confirms “Change ‘Send’” and then “to ‘Submit’,” only the second part travels the second time. Voicing never needs to record audio or guess when you stopped talking.
+
+```mermaid
+sequenceDiagram
+    actor U as You
+    participant K as Android keyboard
+    participant M as Voicing on phone
+    participant D as Voicing on PC
+    participant A as Focused app
+    U->>D: Show QR code
+    D-->>M: Scan ID and addresses
+    M->>D: WebSocket on port 9527
+    D-->>M: connected<br/>Identity and sync state
+    U->>A: Focus the text field
+    U->>K: Tap the mic and speak
+    K->>M: Editable composition
+    Note over M,D: Underlined text stays local
+    U->>K: Stop voice typing
+    loop Once per finalized segment
+        K->>M: Composition ends<br/>Underline disappears
+        M->>D: shadow<br/>New text and request ID
+        D->>A: Paste at the cursor
+        D-->>M: ack<br/>Matching ID and result
+    end
+    alt Manual by default
+        U->>A: Review and press Enter if needed
+    else Auto Enter enabled
+        M->>M: 700 ms of quiet<br/>and all receipts OK
+        M->>D: commit<br/>Request one Enter
+        D->>A: Wait 350 ms<br/>Press Enter
+        D-->>M: ack with keypress result
+    end
 ```
-Join the same trusted network → desktop tray → Show QR code → phone → More → Scan to connect
-```
 
-- **Windows**: run `voicing-windows-x64.exe` and turn on "Mobile hotspot"
-- **macOS**: build the `.app` from source (see Build & release), then enable "Internet Sharing" or join the same LAN
-- **Linux** — Install the DEB or make the standalone binary executable. Use an X11 session. Voicing stops at startup on Wayland and suggests choosing Ubuntu on Xorg at login.
+**The 700 ms timer is for finishing the entry. Confirmed text travels immediately.** A receipt reports the desktop input operation. It cannot tell whether the focused app accepted a paste, delivered a message or completed a task. Voicing tries to restore previous clipboard text and, on Linux X11, PNG screenshots. A newer copy takes priority. If a connection drops or a receipt times out, the phone keeps your draft. **Check what landed on the desktop before resending.**
 
-The header shows connection and sync status. The line below the editor names the PC that will receive your input.
+## Troubleshooting
 
-Pair each PC once. Scanning a new PC selects it and keeps existing PCs connected. Rescanning the same `device_id` merges address history and keeps the local name. Use only a trusted network. The QR code identifies a destination and the WebSocket connection is unencrypted.
+| Symptom | What to check |
+| --- | --- |
+| Opening the QR window closes the Linux app | Upgrade to **2.11.1** and restart the tray app. If the window says it is waiting for a network, it will refresh when a listener is available. |
+| No Linux tray icon | Choose Ubuntu on Xorg at login and enable GNOME tray support. Voicing stops at startup on Wayland. |
+| Scan succeeds but the phone stays disconnected | Check that the devices can reach each other. Guest Wi-Fi may isolate clients. Check firewall access to TCP 9527 on the trusted LAN, then tap Refresh (刷新连接). |
+| Sync off (同步关闭) | Check Sync input (同步输入) in the tray. The icon pulses while waiting, stays lit when connected and turns gray when paused. |
+| Text stays on the phone | Check the selected computer and cursor. Some keyboards never signal a finished segment. Check for partial text, then try the phone keyboard’s Send key. Linux uses Ctrl+V. Many terminals expect Ctrl+Shift+V, so try a text editor first. |
+| I want to undo an input | Recall (撤回上次输入) restores text to the phone only. Use Undo in the desktop app to remove pasted text. |
 
-### 3. Use it
-
-1. On the computer, click the cursor where you want text to appear
-2. On the phone, switch to a voice keyboard and start talking
-3. The text appears on the computer
-
-Linux uses Ctrl+V in the focused window. Many terminal emulators use Ctrl+Shift+V instead. Voicing does not switch shortcuts automatically.
-
-> **Recommended setup**: [Doubao Input](https://shurufa.doubao.com/) + [DJI Mic Mini](https://www.dji.com/mic-mini) + [DJI Mic Mobile Receiver](https://store.dji.com/product/dji-mic-series-mobile-receiver) — accurate ASR, lavalier mic plugged straight into the phone, best overall experience.
-
-## Features
-
-### Phone
-
-- Auto-send to the computer once a voice utterance is finished
-- Press Enter to send manually
-- Auto Enter shows a red cross when off and a green check when on. With the new desktop, failed or missing acknowledgements keep your draft and suppress automatic Enter. Check the PC before resending.
-- "Undo last input" restores the previously sent text
-- "Refresh connection" forces a manual reconnect
-- The two menu columns retain 8 dp spacing. Cool grey surfaces use edge highlights and a single blurred backdrop. Each column scrolls independently above the keyboard.
-- "Scan to connect" (More menu) adds the scanned PC to the paired-device list; re-scanning the same PC only merges its address history
-- Tap a device to switch targets and keep the menu open. Long names scroll back and forth. Long-press a device, enter a name, then tap Save. Clear the field and save to restore the original name. To unpair, use the trash icon in the same dialog and confirm.
-
-### Desktop
-
-Tray icon menu (right-click on Windows; left-click on macOS; left-click or right-click on Linux):
-
-| Item | Function |
-|--------|------|
-| Show QR code | Display the current pairing QR for this PC |
-| Sync input | Toggle whether phone text is accepted |
-| Auto-start | Register at login via the OS mechanism: Windows Run key, macOS LaunchAgent, Linux GNOME autostart `.desktop` |
-| Open log | Open today’s log in the default editor or show the log folder |
-| Quit | Exit the app |
-
-The tray icon indicates the current state.
-- Waiting for a phone — the icon alternates between bright and dim every 850 ms, keeping its outline visible.
-- Connected — the icon stays lit. A 350 ms delay filters out short probes and brief disconnects.
-- Sync paused — the icon turns grey immediately and stops blinking. Autostart changes are checked against the saved desktop setting.
-
-## How it works
-
-1. The desktop QR contains `device_id/ip/ips/port/name/os` with the IPv4 addresses currently bound by the server.
-2. The phone scans the QR and runs a WebSocket (port 9527) connectivity probe; on success it adds this PC to the paired-device list (a re-scanned `device_id` is merged, not duplicated)
-3. The phone persists multiple candidate IPs for every paired PC — hotspot and various LAN addresses are all kept — and records the phone network each address succeeded on. Paired devices and the active send target are stored as schema v3 (`saved_servers` list plus `active_device_key`); old single-device data migrates automatically, and a single-device record is still written for downgrade compatibility. Re-scanning the same `device_id` merges both the candidate pool and the per-network history rather than overwriting it
-4. All paired PCs connect concurrently, each with its own heartbeat, reconnect backoff and candidate race, so several computers on the same WiFi can be online at the same time
-5. On later launches or manual refresh, the phone ranks the saved addresses for the current network and races the best candidates in parallel (120 ms stagger, first handshake wins); UDP discovery is no longer used
-6. The desktop adds and removes listeners per address and retries failed binds without taking healthy listeners offline.
-7. QR payloads avoid advertising addresses that failed to bind; macOS interface names are handled conservatively instead of assuming `en0` is WiFi
-8. The desktop lists LAN addresses first and appends its Tailscale address (read from the `tailscale` CLI) as a fallback candidate, binding and advertising both. The Android WebSocket ranks WiFi candidates for LAN targets (plain physical WiFi, then WiFi whose VPN capability is affected, then a VPN network that inherited the WiFi transport), while a target inside the Tailscale CGNAT range is reached through the system default network, i.e. the VPN tunnel
-9. Only the selected PC receives text, speech increments and Auto Enter. The phone checks the device ID during probing and again when opening the session.
-10. Desktop input is serialized across clients. It restores the previous clipboard text only if the clipboard still holds the text Voicing wrote. Pausing sync invalidates queued work.
-11. Optional `request_id` and `applied` fields identify each receipt and its result. Legacy peers still use ordered acknowledgements on each connection. Only confirmation for the current target and unmodified draft can clear it.
+Still stuck? Select Open log (打开日志) in the tray. Remove addresses, device IDs and private content before [filing an issue](https://github.com/kevinlasnh/Voicing/issues).
 
 ## Development
 
-### Setup
+[Build and test](docs/development.md) · [Protocol contract](protocol/voicing_protocol_contract.json) · [Contributing](CONTRIBUTING.md#english) · [Changelog](CHANGELOG.md) · [MIT license](LICENSE)
 
-```bash
-git clone https://github.com/kevinlasnh/Voicing.git
-cd Voicing
-
-# Desktop (Windows / macOS / Linux)
-cd pc
-pip install -r requirements.txt
-python voice_coding.py --dev
-
-# Android
-cd ../android/voice_coding
-flutter pub get
-flutter run
-```
-
-### Project layout
-
-```
-Voicing/
-├── pc/                          # Desktop (Python + PyQt5)
-│   ├── voice_coding.py          # Entry, tuning and compatibility façade
-│   ├── network_interfaces.py    # NIC discovery/filtering, address snapshot cache
-│   ├── voicing_server.py        # WebSocket listeners and broadcasts
-│   ├── client_registry.py       # Connection diagnostics
-│   ├── voicing_messages.py      # Message validation, input scheduling and receipts
-│   ├── assets/config.yaml       # Desktop runtime defaults
-│   ├── tray_ui.py               # Tray icon and menus (native QMenu on Linux)
-│   ├── qr_dialog.py             # QR dialog and scan-success overlay
-│   ├── voicing_tuning.py        # All tunables, VOICING_* env overrides
-│   ├── voicing_state.py         # Shared runtime state and Qt signal bridge
-│   ├── device_identity.py       # PC device_id / name / os persistence
-│   ├── platform_utils.py        # Platform detection and shared utilities
-│   ├── platform_keyboard.py     # Keyboard simulation abstraction
-│   ├── platform_autostart.py    # Auto-start abstraction
-│   ├── platform_instance.py     # Single-instance detection
-│   ├── voicing_protocol.py      # Protocol constants
-│   ├── network_recovery.py      # Network recovery helpers
-│   └── requirements.txt         # Python dependencies
-├── android/voice_coding/        # Android (Flutter)
-│   ├── lib/
-│   │   ├── main.dart            # UI layer, More menu and device-selection submenu
-│   │   ├── app_settings.dart    # Read and validate phone configuration
-│   │   ├── manual_server_dialog.dart # Manual address entry
-│   │   ├── menu_cell.dart       # Shared menu rows
-│   │   ├── glass_surface.dart   # Cool highlights and reflections
-│   │   ├── device_name_dialog.dart # Local device name editor
-│   │   ├── device_directory.dart # Device identity, ordering and queued storage
-│   │   ├── device_link.dart     # Per-PC session and handshake checks
-│   │   ├── pairing.dart         # QR parsing and validation
-│   │   ├── qr_scanner.dart      # Camera and scan feedback
-│   │   ├── text_delivery.dart   # Drafts, speech and receipts
-│   │   ├── voicing_connection_controller.dart  # Connection state machine
-│   │   ├── voicing_protocol.dart               # Protocol constants
-│   │   ├── saved_server.dart    # Paired-PC persistence (schema v3 device list, v2 address book)
-│   │   ├── server_address_book.dart # Per-network address history and ranking
-│   │   ├── network_profile.dart # Phone network fingerprint (interfaces/subnets)
-│   │   ├── connection_race.dart # Happy Eyeballs parallel dialing
-│   │   ├── connection_tuning.dart # Connection tuning constants
-│   │   ├── voicing_websocket.dart # Android WiFi-bound WebSocket / Dart fallback
-│   │   ├── app_theme.dart       # Theme and design tokens
-│   │   └── app_logger.dart      # Logging wrapper
-│   ├── assets/config.yaml       # Speech, scanning and logging settings
-│   ├── android/app/src/main/kotlin/com/voicecoding/app/ # Activity, NativeSockets and NetworkSnapshots
-│   ├── tool/verify_apk.py       # Check packaged version, config and icon glyphs
-│   └── pubspec.yaml             # Flutter dependencies and app version
-├── protocol/                    # Shared protocol contract
-│   └── voicing_protocol_contract.json
-├── .github/workflows/
-│   └── release.yml              # Automated build & release
-├── CHANGELOG.md
-├── CONTRIBUTING.md
-└── LICENSE
-```
-
-### Build & release
-
-Update `pubspec.yaml` and `APP_VERSION` together, add a bilingual `CHANGELOG.md` entry and push to `main`. Start the release with the following command.
-
-```bash
-gh workflow run release.yml --ref main --repo kevinlasnh/Voicing
-```
-
-A manual run tags the built commit as `vX.Y.Z` and publishes `voicing.apk`, `voicing-linux-amd64.deb`, `voicing-linux-x86_64` and `SHA256SUMS.txt`. The Android job verifies the packaged version, configuration and icon glyphs. Tag-push releases also include the Windows EXE.
-
-Local debug builds:
-
-```bash
-# Windows
-cd pc && pyinstaller --onefile --windowed --name=Voicing --icon=assets/icon.ico --add-data "assets;assets" voice_coding.py
-
-# macOS (.app bundle — source build only; no longer produced by official CI/Release)
-cd pc && pyinstaller --windowed --name=Voicing --icon=assets/icon.icns --add-data "assets:assets" voice_coding.py
-
-# Linux
-cd pc && pyinstaller --onefile --name=Voicing --add-data "assets:assets" voice_coding.py
-
-# Android
-cd android/voice_coding && flutter build apk --release
-```
-
-Note: a local Android release build needs a compatible JDK 17/21 and a valid signing config. The GitHub Actions release pipeline pins Java 17 and enforces release-signing secrets. Android Gradle resolves dependencies through the official `google()` / `mavenCentral()` first, with the Aliyun mirror as a fallback only.
-
-## FAQ
-
-**Phone can't connect to the PC?**
-1. Check that both are on the same WiFi hotspot or LAN
-2. Make sure the PC firewall allows TCP 9527
-3. First-time setup or a new PC: run "Show QR code" on the desktop and "Scan to connect" on the phone (each successful scan adds a PC to the paired list instead of replacing the previous one)
-4. After the screen wakes up the phone enters fast-reconnect mode automatically — usually no manual refresh is needed
-5. Right after switching to a new LAN, the desktop refreshes the QR and listener automatically; if it still fails, tap "Refresh connection" on the phone or re-scan the desktop QR to merge the new IP into the candidate pool
-6. If the PC is on macOS, make sure Voicing has been restarted after updating to v2.9.4 or later so QR codes no longer prefer a misclassified `en0/en1` interface
-
-**Several PCs share the same WiFi — how do I choose which one receives text?**
-Scan each PC once and use More → Device selection. New PCs start with the name advertised by the desktop. To identify a PC more easily, long-press `Desktop` and save a name such as `Office PC`. The change applies only to this phone. The PC hostname, identity, open connections and active target are unchanged.
-
-**Local Flutter APK build fails with a Java / Gradle error?**
-If your default Java is 25, `flutter build apk --release` will fail. Install JDK 17/21 and set `org.gradle.java.home=...` in `android/voice_coding/android/local.properties`. Production releases use the Java 17 environment in GitHub Actions.
-
-**Text landed in the wrong place?**
-Make sure the cursor is in the right input field before you start speaking.
-
-**Why does pasting not work inside a terminal on Linux?**
-That is expected. Voicing now always sends a plain Ctrl+V, and terminal emulators do not treat Ctrl+V as paste by default. Use the terminal's own shortcut (for example Ctrl+Shift+V in GNOME Terminal or Ghostty) to paste inside a terminal.
-
-**Does Auto-start work on Linux?**
-On GNOME X11, Voicing uses `$XDG_CONFIG_HOME/autostart/voicing.desktop`, normally `~/.config/autostart/voicing.desktop`. It allows up to eight seconds for the tray host to appear at login. Check that the desktop supports tray icons.
-
-**Where are the logs?**
-Open the tray icon menu → "Open log".
-- Windows: `%APPDATA%\Voicing\logs\`
-- macOS: `~/Library/Logs/Voicing/`
-- Linux: `~/.local/share/Voicing/logs/`
-
-## Contributing
-
-Issues and Pull Requests are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md).
-
-## License
-
-[MIT License](LICENSE)
+Follow one input through [phone delivery](android/voice_coding/lib/text_delivery.dart), [desktop message handling](pc/voicing_messages.py) and [platform paste and key events](pc/platform_keyboard.py).

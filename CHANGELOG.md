@@ -15,6 +15,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [2.11.1] - 2027-01-01
+
+### Linux desktop
+
+- Fixed a crash when selecting **显示 QR 码** (Show QR code) in the tray on GNOME X11. Upgrade the desktop package and restart the app. Existing pairings and autostart settings stay in place.
+- Set the X11 window identity before showing the first window and pinned the tested Linux Qt packages. Release builds now open, dismiss and reopen the QR window on an isolated X11 display before publishing.
+- Fixed dictation failing when the X11 clipboard held a PNG screenshot. Voicing now restores the original PNG after pasting unless you copied something else in the meantime.
+
+### Guides and Android
+
+- The [illustrated walkthrough](https://github.com/kevinlasnh/Voicing#how-a-sentence-travels) shows the keyboard’s provisional underline, automatic paste at the desktop cursor, input receipts and optional Enter. Both languages include a real, anonymized phone screen and a developer guide.
+- Added a regression test for a keyboard that revises a draft and then removes its composing marker without changing the final text. Android build 27 keeps the existing behavior. Phones already running 2.11.0 need no update for the desktop fix.
+
+### Linux 桌面端
+
+- 修复 GNOME X11 下点击托盘**「显示 QR 码」**时应用闪退的问题。升级桌面端后重新启动即可，保留配对记录和开机自启设置。
+- 首次建窗前设置 X11 窗口标识，固定已验证的 Linux Qt 依赖版本。发布前在独立 X11 桌面上实际打开、关闭并重新打开成品二维码窗口。
+- 修复 X11 剪贴板中有 PNG 截图时语音粘贴失败的问题。粘贴后恢复原截图，期间有新复制的内容则保留新内容。
+
+### 使用指南与 Android
+
+- [新版中文图解](https://github.com/kevinlasnh/Voicing/blob/main/README.zh-CN.md)展示输入法预编辑下划线、结束语音后自动粘贴、电脑回执和可选回车。中英文均包含已脱敏的真机界面和开发指南。
+- 新增语音输入回归测试，验证候选文字反复修订、最终只清除组合标记时仍会自动发送一次。Android 构建号升至 27，使用方式不变。使用 2.11.0 的手机无需为这次桌面修复重新安装。
+
+---
+
 ## [2.11.0] - 2027-01-01
 
 ### Android

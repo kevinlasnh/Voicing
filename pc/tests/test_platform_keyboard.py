@@ -353,6 +353,68 @@ class PlatformKeyboardTests(unittest.TestCase):
                     platform_keyboard._PyperclipClipboardBackend,
                 )
 
+    def test_x11_png_is_restored_without_converting_it_to_text(self):
+        # xclip 可能把截图原样返回给 pyperclip 的文本请求，错误对象仍含原字节。
+        png = (Path(__file__).resolve().parents[1] / "assets" / "icon_1024.png").read_bytes()
+        error = UnicodeDecodeError("utf-8", png, 0, 1, "invalid start byte")
+        with (
+            patch("platform_keyboard.get_platform", return_value="linux"),
+            patch("platform_keyboard.is_wayland_session", return_value=False),
+            patch("platform_keyboard.shutil.which", return_value="/usr/bin/xclip"),
+            patch("pyperclip.paste", side_effect=[error, "新文字", "新文字"]),
+            patch("pyperclip.copy") as copy,
+            patch("platform_keyboard.subprocess.run") as run,
+            patch("platform_keyboard.paste_from_clipboard") as paste,
+        ):
+            platform_keyboard.type_text_at_cursor("新文字", restore_delay_sec=0)
+        copy.assert_called_once_with("新文字")
+        paste.assert_called_once_with()
+        run.assert_called_once()
+        self.assertEqual(run.call_args.args[0][-2:], ["image/png", "-in"])
+        self.assertEqual(run.call_args.kwargs["input"], png)
+        self.assertIs(run.call_args.kwargs["stdout"], platform_keyboard.subprocess.DEVNULL)
+
+    def test_x11_image_only_selection_is_distinct_from_empty_text(self):
+        backend = platform_keyboard._X11ClipboardBackend()
+        png = backend._PNG + b"sample"
+        with (
+            patch("pyperclip.paste", return_value=""),
+            patch.object(backend, "_xclip", side_effect=[b"TARGETS\nimage/png\n", png, b""]),
+        ):
+            self.assertEqual(backend.paste(), png)
+            self.assertEqual(backend.paste(), "")
+
+    def test_x11_unrecognized_binary_or_changed_owner_aborts_before_overwrite(self):
+        backend = platform_keyboard._X11ClipboardBackend()
+        error = UnicodeDecodeError("utf-8", b"\xff", 0, 1, "invalid start byte")
+        with (
+            patch("platform_keyboard.ensure_runtime_supported"),
+            patch("platform_keyboard._get_clipboard_backend", return_value=backend),
+            patch("pyperclip.paste", side_effect=[error, ""]),
+            patch.object(backend, "_xclip", side_effect=[b"image/png\n", b"text"]),
+            patch.object(backend, "copy") as copy,
+            patch("platform_keyboard.paste_from_clipboard") as paste,
+        ):
+            for expected in (UnicodeDecodeError, RuntimeError):
+                with self.assertRaises(expected):
+                    platform_keyboard.type_text_at_cursor("新文字", restore_delay_sec=0)
+        copy.assert_not_called()
+        paste.assert_not_called()
+
+    def test_x11_new_screenshot_taken_during_paste_wins(self):
+        # 末次读取出现新的截图时，不能把之前的文字重新写回用户剪贴板。
+        backend = platform_keyboard._X11ClipboardBackend()
+        error = UnicodeDecodeError("utf-8", backend._PNG, 0, 1, "invalid start byte")
+        with (
+            patch("platform_keyboard.ensure_runtime_supported"),
+            patch("platform_keyboard._get_clipboard_backend", return_value=backend),
+            patch("pyperclip.paste", side_effect=["旧文字", "新文字", error]),
+            patch.object(backend, "copy") as copy,
+            patch("platform_keyboard.paste_from_clipboard"),
+        ):
+            platform_keyboard.type_text_at_cursor("新文字", restore_delay_sec=0)
+        copy.assert_called_once_with("新文字")
+
     def test_press_enter_windows_prefers_sendinput(self):
         with patch("platform_keyboard.ensure_runtime_supported"):
             with patch("platform_keyboard._is_linux_wayland", return_value=False):

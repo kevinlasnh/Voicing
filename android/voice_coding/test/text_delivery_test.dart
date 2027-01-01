@@ -50,6 +50,31 @@ void main() {
     editor.clearComposing();
   }
 
+  scenario('语音预编辑期间不发，结束时即使文字未变也自动发送一次', (tester, c, socket) async {
+    // 输入法先给出候选再修订。即使停顿已超过自动回车的等待时间，带有
+    // composing 标记的候选也不能发给电脑，否则用户会看到两份不同的文字。
+    final editor = c.textController;
+    const sentence = '把「发送」改成「提交」。';
+    for (final draft in ['把「发送」改成「提教」', sentence]) {
+      editor.value = TextEditingValue(
+          text: draft, composing: TextRange(start: 0, end: draft.length));
+      await tester.pump(settings.shadowQuiet);
+      expect(socket.sentMessages, isEmpty);
+    }
+
+    // 模拟用户结束键盘语音。没有按发送键，也没有新的字符，只有下划线
+    // 对应的预编辑范围消失。此时应当立即发出最终文本，默认不按 Enter。
+    editor.clearComposing();
+    expect(socket.sentMessages, hasLength(1));
+    expect(socket.sent(0)['content'], sentence);
+    expect(socket.sent(0)['send_mode'], 'shadow');
+    expect(socket.sent(0)['auto_enter'], isFalse);
+    socket.confirm(0);
+    await tester.pump(settings.shadowQuiet);
+    expect(editor.text, isEmpty);
+    expect(socket.sentMessages, hasLength(1));
+  });
+
   scenario('两次提交相互隔离，旧 ACK、重复 ACK 和无请求 ACK 都不能清框', (tester, c, socket) async {
     c.textController.text = '一';
     socket.emitAck();

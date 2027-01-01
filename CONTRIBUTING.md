@@ -42,46 +42,18 @@ Thanks for your interest in contributing to Voicing!
 - Keep code concise
 - Any change to user-visible behavior must update `CHANGELOG.md`, `README.md`, and the relevant subdirectory docs in the same PR
 
-### Dev environment
+### Build, test and release
 
-```bash
-# Clone
-git clone https://github.com/kevinlasnh/Voicing.git
-cd Voicing
+[Set up the desktop](docs/development.md#desktop) or [run Android](docs/development.md#android). The guide includes the exact build and test commands for each platform.
 
-# Desktop
-cd pc
-pip install -r requirements.txt
-python voice_coding.py --dev
+1. Run the Python compilation and unit tests, Flutter analysis and Flutter tests for the parts you change.
+2. Exercise the packaged Linux tray when changing Qt, packaging or QR behavior. Verify both opening and reopening the window.
+3. Test an input from the phone to a blank document. Check for premature or duplicate text and make sure an inactive device receives nothing.
+4. Reinstall a complete APK after native Android, manifest or Gradle changes. Hot restart only reloads Dart.
 
-# Android
-cd android/voice_coding
-flutter pub get
-flutter run
-```
+For public screenshots, use sample names and remove identifiable content from the file itself, including metadata. Never publish a live pairing code. Check both languages of the project and Android READMEs.
 
-### Testing
-
-Before submitting a PR, please make sure:
-1. Android passes:
-   - `flutter test`
-   - `flutter analyze --no-fatal-infos --no-fatal-warnings`
-2. PC passes:
-   - `python -m unittest discover -s tests`
-   - `python -m py_compile voice_coding.py network_recovery.py voicing_protocol.py device_identity.py`
-3. The app launches correctly, the phone connects, and text reaches the desktop
-4. If Android native code changed (`MainActivity.kt` / Manifest / Gradle), you must reinstall the full APK to verify — Flutter hot restart is not enough
-
-### Release
-
-- Production releases run via GitHub Actions:
-  - `git push origin main`
-  - `git tag vX.Y.Z`
-  - `git push origin vX.Y.Z`
-- Android release builds in CI are pinned to Java 17
-- Release signing secrets are required; the workflow fails fast if they are missing
-- Each release ships `SHA256SUMS.txt` for artifact integrity verification
-- Before release, make sure `CHANGELOG.md`, `README.md`, and `android/README.md` reflect the current capabilities
+Maintainers can follow the [release checklist](docs/development.md#releases). A manual run creates its own tag.
 
 ---
 
@@ -123,46 +95,18 @@ Before submitting a PR, please make sure:
 - 保持代码简洁
 - 涉及用户可见行为的改动，需要同步更新 `CHANGELOG.md`、`README.md` 和相关子目录文档
 
-### 开发环境
+### 构建、测试与发布
 
-```bash
-# 克隆仓库
-git clone https://github.com/kevinlasnh/Voicing.git
-cd Voicing
+[配置桌面端](docs/development.zh-CN.md#桌面端)或[运行 Android](docs/development.zh-CN.md#android)。指南列出了各平台的构建与测试命令。
 
-# PC 端
-cd pc
-pip install -r requirements.txt
-python voice_coding.py --dev
+1. 对改动涉及的部分运行 Python 编译与单测、Flutter 分析与测试。
+2. 改动 Qt、打包或二维码逻辑时，在打包后的 Linux 程序上检查托盘，验证首次打开和关闭后重新打开。
+3. 从手机输入一句话到电脑空白文档。检查是否提前发送、重复粘贴，以及其他未选中设备是否保持不变。
+4. Android 原生代码、Manifest 或 Gradle 有变动时，重新安装完整 APK。热重启只更新 Dart。
 
-# Android 端
-cd android/voice_coding
-flutter pub get
-flutter run
-```
+公开截图使用示例设备名，从文件和元数据中直接移除身份信息。不要发布可用于连接的真实二维码。核对项目首页和 Android 指南的中英文版本。
 
-### 测试
-
-在提交 PR 前，请确保：
-1. Android 端通过：
-   - `flutter test`
-   - `flutter analyze --no-fatal-infos --no-fatal-warnings`
-2. PC 端通过：
-   - `python -m unittest discover -s tests`
-   - `python -m py_compile voice_coding.py network_recovery.py voicing_protocol.py device_identity.py`
-3. 程序能正常启动，手机端能正常连接，文本能正常发送到电脑
-4. 如果改动 Android 原生层（`MainActivity.kt` / Manifest / Gradle），必须完整重新安装 APK 后验证，不能只依赖 Flutter hot restart
-
-### 发布
-
-- 正式发布通过 GitHub Actions 触发：
-  - `git push origin main`
-  - `git tag vX.Y.Z`
-  - `git push origin vX.Y.Z`
-- Android release 构建在 CI 中固定使用 Java 17
-- 正式 Release 现在要求配置 Android release signing secrets，缺失时 workflow 会直接失败
-- Release 会附带 `SHA256SUMS.txt`，用于产物完整性校验
-- 发布前需确保 `CHANGELOG.md`、`README.md` 和 `android/README.md` 已同步当前版本能力
+维护者请参阅[发布清单](docs/development.zh-CN.md#发布)。手动运行工作流会自动创建版本标签。
 
 ---
 

@@ -38,7 +38,7 @@ from PyQt5.QtCore import QEventLoop, Qt, QTimer
 from PyQt5.QtWidgets import QApplication, QMessageBox, QSystemTrayIcon
 
 from device_identity import get_or_create_device_identity
-from platform_instance import check_single_instance, show_already_running_message
+from platform_instance import check_single_instance, get_or_create_application, show_already_running_message
 from platform_keyboard import press_enter, type_text_at_cursor
 # platform_utils 的常用符号保留在本模块命名空间，兼容旧代码/旧测试的属性访问。
 from platform_utils import (
@@ -69,7 +69,7 @@ from voicing_state import AppState, UiSignals, state
 # Configuration / 配置
 # ============================================================
 APP_NAME = "Voicing"
-APP_VERSION = "2.11.0"
+APP_VERSION = "2.11.1"
 WS_PORT = WEBSOCKET_PORT      # WebSocket port
 AUTO_ENTER_SETTLE_DELAY_SEC = tuning.AUTO_ENTER_SETTLE_DELAY_SEC
 NATIVE_FONT_FAMILY = get_native_font_family()
@@ -378,11 +378,7 @@ def wait_for_tray_host() -> bool:
 
 def run_tray():
     """Run the system tray application with PyQt5 / 使用 PyQt5 运行系统托盘应用。"""
-    # 创建 QApplication（如果不存在）
-    if QApplication.instance() is None:
-        app = QApplication(sys.argv)
-    else:
-        app = QApplication.instance()
+    app = get_or_create_application(sys.argv)
 
     app.setQuitOnLastWindowClosed(False)
     if not wait_for_tray_host():
@@ -476,7 +472,7 @@ def finalize_shutdown(exit_code: int = 0, join_timeout: float | None = None) -> 
 
 def show_fatal_message(title: str, message: str) -> None:
     owns_app = QApplication.instance() is None
-    app = QApplication.instance() if not owns_app else QApplication([])
+    app = get_or_create_application()
     QMessageBox.critical(None, title, message)
     if owns_app:
         app.quit()

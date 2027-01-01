@@ -829,3 +829,22 @@
 - voicing-linux-x86_64 77,773,472 B，SHA-256 49fa2f3c53c3a7f3f9167eb45c50f8f54d5dbf0e85edeb9741de2d1caea5009d。与 DEB 中的二进制、安装文件和实际进程文件均一致。
 - SHA256SUMS.txt 255 B，SHA-256 7d36d1dba803162a825bab0874afb3fa0559032a6206146dcacef0d6265077fa。
 - 隔离 D-Bus 托盘菜单实测等待亮暗交替、暂停灰度、勾选回读、自启写入/关闭与退出。线上桌面复查只查询设置并用心跳连接测试。测试用二维码的 1、2、3 地址样例均被 ZXing 和 ZBar 完整解码，离线时无可识别二维码。OpenCV 4.6 对三地址中文名样例有一次未能解出，尚未在手机相机上核验。
+
+## 2027-01-01 12:39:24 +0800 — 2.11.0 的二维码窗口崩溃定位
+
+- 用户反馈点开即闪退。系统日志确认 SIGSEGV。私有 Xvfb 与独立 D-Bus 在旧安装包上复现，GDB 显示 QAction → QWidget::show → QXcbWindow::create → wmClass → argv0BaseName → QCoreApplication::arguments → strlen。离屏测试没有触发 XCB 首次建窗。参照 [Qt 5.15 的 XCB 实现](https://github.com/qt/qtbase/blob/5.15/src/plugins/platforms/xcb/qxcbintegration.cpp) 明确实例名与应用名。
+- 发布包与本机 Qt 均为 5.15.19，但 PyQt5 的宽松范围让 CI 解析到了 5.15.13，本地为 5.15.11。最小事件循环对照中，前者在显示窗口后读取到 0 个参数，后者在两种 SIP 下均能读取到传入参数。Linux 固定本地实测的绑定与运行库组合，保留其他平台约束。
+- 仅禁用 GLX 时旧包仍会崩。只传 -name voicing 即可两次开关成功。单文件包自带 C++ 库另与本机 Mesa 依赖冲突，Qt 控件走 xcb 的普通绘制路径并防止影响外部编辑器。已用当前会话临时标识恢复实际程序，现场解码验证了设备标识与两处监听地址，手机已重连。
+- 新版打包后使用私有托盘宿主真实点击菜单、用 Esc 关闭、重开并通过菜单退出。单测外增加 Linux 成品检查，避免源代码和发布包环境不一致。桌面含已运行实例时测试副本无法占用相同端口，验证的是等待网络状态的窗口，正式替换后另验实际二维码。
+
+### 输入法确认与截图隐私（2027-01-01 12:50:19 +0800）
+
+- Android [InputConnection](https://developer.android.com/reference/android/view/inputmethod/InputConnection) 用 composing region 标记尚可修改的文字。Flutter [TextEditingValue.composing](https://api.flutter.dev/flutter/services/TextEditingValue/composing.html) 暴露范围，[buildTextSpan](https://api.flutter.dev/flutter/widgets/TextEditingController/buildTextSpan.html) 默认给这段文字加下划线。应用读取状态变化，既不识别屏幕像素也不监听麦克风停止事件。
+- 本地控制器在连接就绪、同步开启、已有有效非空组合范围、当前范围消失或折叠且前缀未改时发出新增后缀。静默计时属于收尾逻辑。新测试覆盖输入法在组合期间多次替换候选，最后仅移除标记也应立即发送一次。
+- 用户授权使用真机截图并要求脱敏。公开图只保留原图的控件与键盘，替换完整状态栏和目标栏，两块保留区域的 679650 个像素与原图解码结果逐点一致。原始附件只留本地，避免从图片元数据或透明覆盖下取回设备标识。
+
+## 2027-01-01 12:59:08 +0800 — Linux 复发原因与实机验证边界
+
+- 旧程序临时传入窗口名只能保护当前进程。通过应用菜单重启会再次运行 2.11.0，启动日志确认了这个区别。已将修复编入程序并替换本机软件包，通过系统桌面入口启动 2.11.1。窗口名、设备身份和实际监听地址均匹配，扫码探测成功后正常自动收起。
+- 验证过程中，向真实窗口模拟 Esc 时弹窗在按下时隐藏，虚拟键盘仍报告按键未松开，造成拖动被取消。已仅释放该键，复核无卡键，用户确认恢复。成品测试所有按键只在 Xvfb 与独立总线内执行，用户桌面不发送测试按键。
+- 本机日志另有多次 PNG 剪贴板被当作 UTF-8 文本读取的异常，造成语音输入失败。独立 Xvfb 下用项目图标复现并验证修复，粘贴中文到真实 Qt 文本框后原图 570637 字节一致。非 PNG 解码错误及内容变化仍安全中止，禁止覆盖未知内容。

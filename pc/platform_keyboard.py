@@ -8,6 +8,7 @@ import uuid
 from dataclasses import dataclass
 from typing import Any, Callable
 
+import voicing_tuning as tuning
 from platform_utils import ensure_runtime_supported, get_platform, is_wayland_session, system_subprocess_env
 
 
@@ -139,7 +140,7 @@ def type_text_at_cursor(
     restore_delay_sec: float = 0.1,
     may_continue: Callable[[], bool] | None = None,
 ) -> None:
-    """仅在仍持有本次粘贴内容时恢复旧文本，保留用户中途的复制操作。"""
+    """仅在仍持有本次粘贴内容时恢复旧文本或 X11 截图，保留用户中途的复制操作。"""
     ensure_runtime_supported()
     clipboard = _get_clipboard_backend()
 
@@ -196,6 +197,50 @@ class _PyperclipClipboardBackend:
         pyperclip.copy(text)
 
 
+class _X11ClipboardBackend(_PyperclipClipboardBackend):
+    """保留截图原始字节。只对 Linux X11 的 PNG 增加处理，文本仍走原路径。"""
+
+    _PNG = b"\x89PNG\r\n\x1a\n"
+
+    @staticmethod
+    def _xclip(target: str, data: bytes | None = None) -> bytes:
+        # 写入时 xclip 会派生持有选择区的子进程。不能让它保留管道写端，
+        # 否则父进程会一直等待下一次复制。图片始终只在内存和管道中传递。
+        reading = data is None
+        return subprocess.run(
+            ["xclip", "-selection", "clipboard", "-target", target, "-out" if reading else "-in"],
+            input=data, stdout=subprocess.PIPE if reading else subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL, env=system_subprocess_env(),
+            timeout=tuning.X11_CLIPBOARD_TIMEOUT_SEC, check=target != "TARGETS",
+        ).stdout or b""
+
+    def paste(self) -> str | bytes:
+        try:
+            text = super().paste()
+        except UnicodeDecodeError as exc:
+            # 一些 X11 选择区所有者对默认文本请求也直接返回 PNG。pyperclip
+            # 在解码处失败，此时不能将其视作空剪贴板，否则用户的截图会丢失。
+            if isinstance(exc.object, bytes) and exc.object.startswith(self._PNG):
+                return exc.object
+            raise
+        if text:
+            return text
+        # 另一些程序仅响应明确的 image/png 请求。空文本与真正空剪贴板
+        # 不能混为一谈。若两次读取之间所有者已变化，放弃本次输入。
+        if b"image/png" not in self._xclip("TARGETS").splitlines():
+            return text
+        image = self._xclip("image/png")
+        if not image.startswith(self._PNG):
+            raise RuntimeError("读取截图期间剪贴板内容变化，已保留当前剪贴板")
+        return image
+
+    def copy(self, text: str | bytes) -> None:
+        if isinstance(text, bytes):
+            self._xclip("image/png", text)
+            return
+        super().copy(text)
+
+
 class _WlClipboardBackend:
     def paste(self) -> str:
         return subprocess.check_output(
@@ -217,6 +262,8 @@ class _WlClipboardBackend:
 def _get_clipboard_backend():
     if _is_linux_wayland() and shutil.which("wl-copy") and shutil.which("wl-paste"):
         return _WlClipboardBackend()
+    if get_platform() == "linux" and not _is_linux_wayland() and shutil.which("xclip"):
+        return _X11ClipboardBackend()
     return _PyperclipClipboardBackend()
 
 

@@ -152,6 +152,19 @@ def _get_remote_desktop_available_device_types_with_gdbus(gdbus: str) -> int:
     return int(match.group(1))
 
 
+_configured_raster_xcb = False
+
+
+def configure_frozen_xcb() -> None:
+    """Linux 单文件包只绘制普通 Qt 控件，不必为第一个窗口初始化 GLX。"""
+    global _configured_raster_xcb
+    # 发行包的 C++ 库版本可能低于宿主 Mesa/LLVM 的要求。仅影响本进程的
+    # xcb 后端，用户显式设置的图形后端、开发环境与其他平台保持不变。
+    if getattr(sys, "frozen", False) and "QT_XCB_GL_INTEGRATION" not in os.environ:
+        os.environ["QT_XCB_GL_INTEGRATION"] = "none"
+        _configured_raster_xcb = True
+
+
 def system_subprocess_env() -> dict[str, str]:
     """Return an environment suitable for launching host system tools.
 
@@ -161,6 +174,9 @@ def system_subprocess_env() -> dict[str, str]:
     the distro-matched system libraries.
     """
     env = os.environ.copy()
+    # 例如「打开日志」会启动外部编辑器，不要把托盘专用的渲染选项传给它。
+    if _configured_raster_xcb and env.get("QT_XCB_GL_INTEGRATION") == "none":
+        env.pop("QT_XCB_GL_INTEGRATION")
     original_library_path = env.get("LD_LIBRARY_PATH_ORIG")
     if original_library_path is not None:
         env["LD_LIBRARY_PATH"] = original_library_path
